@@ -57,7 +57,7 @@ struct FriendsView: View {
         if recipe.forkedFrom?.userId == model.session.account?.userID, !recipe.changesFromOriginal.isEmpty {
             NavigationLink(value: recipe) { ChangedYours(recipe: recipe) }.buttonStyle(.plain)
         } else {
-            PublicRecipeRow(recipe: recipe, mine: model.copy(of: recipe, in: copies), isOffline: isOffline)
+            PublicRecipeRow(recipe: recipe, mine: model.copy(of: recipe, in: copies))
         }
     }
 
@@ -91,7 +91,7 @@ struct FriendsView: View {
             icon: "wifi.slash",
             title: "You’re offline",
             text:
-                "These are the recipes from last time. You can follow people and make recipes yours when you’re back online."
+                "These are the recipes from last time. You can still make them yours."
         )
     }
 

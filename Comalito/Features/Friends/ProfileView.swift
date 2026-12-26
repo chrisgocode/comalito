@@ -85,6 +85,10 @@ struct ProfileView: View {
             let loaded = try await model.session.api.profile(personID)
             profile = loaded
             follows = loaded.person.following ?? false
+        } catch let error as ServerError where error.status == 404 {
+            // Gone, or blocked a moment ago from one of their recipes.
+            profile = nil
+            isMissing = true
         } catch {
             isMissing = !Task.isCancelled
         }

@@ -58,7 +58,6 @@ struct PublicPlate: View {
 struct PublicRecipeRow: View {
     var recipe: PublicRecipe
     var mine: RecipeRecord?
-    var isOffline = false
     var showsAuthor = true
 
     @Environment(AppModel.self) private var model
@@ -86,7 +85,7 @@ struct PublicRecipeRow: View {
                     .type(.supporting).fontWeight(.semibold).foregroundStyle(Color.herb).frame(minHeight: 34)
                 } else if recipe.author.id != model.session.account?.userID {
                     Button("Make it mine") { model.makeItMine(recipe) }
-                        .buttonStyle(SmallActionStyle()).disabled(isOffline).padding(.top, 4)
+                        .buttonStyle(SmallActionStyle()).padding(.top, 4)
                 }
             }
             if !typeSize.isAccessibilitySize {
