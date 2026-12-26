@@ -1,0 +1,175 @@
+import { type Context, Hono } from 'hono'
+import { html } from 'hono/html'
+import { secureHeaders } from 'hono/secure-headers'
+import type { AppEnv } from '../env'
+import { notFound } from '../lib/errors'
+import { type RecipeContent, uuid } from '../lib/schemas'
+import { findPublic, toPublicRecipe } from './publishing'
+
+/** Pages for people who follow a link without the app, and the ones the App Store asks for. */
+export const webRoutes = new Hono<AppEnv>()
+
+const pageHeaders = secureHeaders({
+  contentSecurityPolicy: {
+    defaultSrc: ["'none'"],
+    styleSrc: ["'unsafe-inline'"],
+    imgSrc: ["'self'"],
+    baseUri: ["'none'"],
+    formAction: ["'none'"],
+    frameAncestors: ["'none'"],
+  },
+})
+
+webRoutes.get('/.well-known/apple-app-site-association', (c) =>
+  c.json({
+    applinks: {
+      details: [
+        {
+          appIDs: [`${c.env.APPLE_TEAM_ID}.${c.env.APPLE_BUNDLE_ID}`],
+          components: [{ '/': '/r/*' }],
+        },
+      ],
+    },
+  }),
+)
+
+const page = (
+  title: string,
+  content: ReturnType<typeof html>,
+  head: ReturnType<typeof html> | '' = '',
+) => html`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${title}</title>
+    ${head}
+    <style>
+      :root { color-scheme: light dark; --ground: #f3f5f2; --ink: #151817; --secondary: #535c59; --plate: #eef1ef; }
+      @media (prefers-color-scheme: dark) {
+        :root { --ground: #2b2c2a; --ink: #f2f4f0; --secondary: #b7bdb6; }
+      }
+      body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.45 -apple-system, system-ui, sans-serif; overflow-wrap: anywhere; }
+      main { max-width: 34rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+      h1 { font-size: clamp(2rem, 9vw, 3rem); font-stretch: 150%; line-height: 1.05; letter-spacing: -0.03em; margin: 0 0 .5rem; text-wrap: balance; }
+      h2 { font-size: 1.3rem; margin: 2.25rem 0 .75rem; }
+      p { margin: 0 0 1rem; }
+      .by { color: var(--secondary); }
+      .photo { display: block; width: min(70vw, 20rem); aspect-ratio: 1; object-fit: cover; border-radius: 50%; margin: 0 0 1.75rem; }
+      dl { display: grid; grid-template-columns: minmax(5rem, auto) 1fr; gap: .6rem 1rem; margin: 0; }
+      dt { font-weight: 600; }
+      dd { margin: 0; }
+      ol { margin: 0; padding-left: 1.4rem; }
+      li { margin-bottom: .85rem; padding-left: .3rem; }
+      .notes { white-space: pre-line; }
+      a { color: inherit; }
+    </style>
+  </head>
+  <body>
+    <main>${content}</main>
+  </body>
+</html>`
+
+webRoutes.get('/r/:id', pageHeaders, async (c) => {
+  const id = uuid.safeParse(c.req.param('id'))
+  const row = id.success ? await findPublic(c, id.data) : null
+  if (!row) {
+    return c.html(
+      page(
+        'Recipe not found',
+        html`<h1>This recipe isn’t public</h1>
+          <p>Whoever shared it may have made it private again.</p>`,
+      ),
+      404,
+    )
+  }
+  const recipe = toPublicRecipe(row)
+  const content = recipe.content as RecipeContent
+  const photo = recipe.photoId && `/r/${recipe.recipeId}/photo`
+  // Unpublishing has to work at once, so nothing may keep a copy.
+  c.header('cache-control', 'no-store')
+  return c.html(
+    page(
+      `${content.title}, by ${recipe.author.name}`,
+      html`
+        ${photo ? html`<img class="photo" src="${photo}" alt="" />` : ''}
+        <h1>${content.title}</h1>
+        <p class="by">
+          By ${recipe.author.name}${content.from ? `, from ${content.from}` : ''}${
+            content.servings ? `. Serves ${content.servings}` : ''
+          }
+        </p>
+        <h2>Ingredients</h2>
+        <dl>
+          ${content.ingredients.map((item) => html`<dt>${item.amount}</dt><dd>${item.name}</dd>`)}
+        </dl>
+        <h2>Steps</h2>
+        <ol>
+          ${content.steps.map((step) => html`<li>${step.text}</li>`)}
+        </ol>
+        ${content.notes ? html`<h2>Notes</h2><p class="notes">${content.notes}</p>` : ''}
+      `,
+      html`<meta name="robots" content="noindex" />
+        <meta property="og:title" content="${content.title}" />
+        <meta property="og:description" content="A recipe by ${recipe.author.name}" />
+        ${
+          photo
+            ? html`<meta property="og:image" content="${new URL(photo, c.req.url).href}" />`
+            : ''
+        }`,
+    ),
+  )
+})
+
+webRoutes.get('/r/:id/photo', async (c) => {
+  const id = uuid.safeParse(c.req.param('id'))
+  if (!id.success) throw notFound()
+  // The API route holds the visibility rules; this is the same photo under a shorter address.
+  const { app } = await import('../app')
+  return app.fetch(
+    new Request(new URL(`/v1/public/${id.data}/photo/large`, c.req.url), {
+      headers: { 'if-none-match': c.req.header('if-none-match') ?? '' },
+    }),
+    c.env,
+    c.executionCtx,
+  )
+})
+
+const contact = (c: Context<AppEnv>) =>
+  c.env.SUPPORT_EMAIL
+    ? html`<p>Write to <a href="mailto:${c.env.SUPPORT_EMAIL}">${c.env.SUPPORT_EMAIL}</a>.</p>`
+    : ''
+
+webRoutes.get('/support', pageHeaders, (c) =>
+  c.html(
+    page(
+      'Comalito support',
+      html`<h1>Support</h1>
+        <p>Something wrong, or a recipe that shouldn’t be public? You can report a recipe or a person from the ⋯ menu in the app.</p>
+        ${contact(c)}
+        <h2>Delete your account</h2>
+        <p>In the app, open Friends, then your profile, then Settings, then Delete account. Recipes on your iPhone stay there.</p>`,
+    ),
+  ),
+)
+
+webRoutes.get('/privacy', pageHeaders, (c) =>
+  c.html(
+    page(
+      'Comalito privacy',
+      html`<h1>Privacy</h1>
+        <p>You can use Comalito without an account. Then your recipes, meals, photos and recordings stay on your iPhone and in its backup.</p>
+        <h2>Recordings</h2>
+        <p>Your recordings never leave your iPhone. They are turned into text and into a recipe on the phone. If your iPhone can’t do the second part, Comalito asks first, then sends only the words. They are used to write the recipe and are not stored.</p>
+        <h2>If you sign in</h2>
+        <p>We store an ID from Apple, the name and handle you choose, your recipes and their earlier versions, your meals and photos, and who you follow or block. Only you can see your meals. This is so your recipes can be on all your devices.</p>
+        <h2>What you publish</h2>
+        <p>Anyone can see a recipe you publish, with your name and handle. It is checked automatically first. You can make it private again at any time. People who already made it theirs keep their copy.</p>
+        <h2>Who handles it</h2>
+        <p>Cloudflare stores the data and runs the automatic check for us. There are no ads, no trackers, and nothing is sold.</p>
+        <h2>Deleting it</h2>
+        <p>Delete a recipe or meal and we erase it 30 days later. Delete your account and your data is erased from our servers, usually within an hour. Database backups last up to 30 more days.</p>
+        ${contact(c)}`,
+    ),
+  ),
+)

@@ -88,13 +88,13 @@ Every record carries a schema number. An app that is too old to understand a rec
 ## Accounts and access
 
 - Sign in with Apple. The Worker verifies Apple's token and nonce, then issues a 30-minute signed access token and a refresh token, stored as a hash with one row per device. Refresh tokens don't rotate, because a lost reply during rotation could sign the user out. Sign-out deletes the row, and unused ones expire.
-- Every private query filters by owner, and every write also requires the account to be active, in the same batch. Private objects answer 404, not 403.
+- Every private query filters by owner. Sync writes require an active account in the same batch; other writes check it first, and the final deletion pass clears anything that slipped between. Private objects answer 404, not 403.
 - Photo access comes from the recipe's publication or from ownership, never from knowing the photo's ID.
 - Deleting an account blocks writes at once and hides public recipes. A job then erases rows and photos, removes the name from fork credits, and revokes the Apple token. It runs again after the last access token has expired.
 
 ## Sharing and safety
 
-- Publishing submits one exact version and its photo. A queue job checks both image sizes and the text, then approves or holds **that version**, only if it is still the pending one. Editing a published recipe submits a new version while the approved one stays up.
+- Publishing submits one exact version and its photo. A queue job checks the text (a phone, email and link filter, then Llama Guard 3) and both image sizes (yes or no questions to Clef 2, which returns probabilities), then approves or holds **that version**, only if it is still the pending one. Editing a published recipe submits a new version while the approved one stays up.
 - If the check is down, the job retries. Nothing goes public unchecked. Cron works from job state in D1, not from queue messages, which expire.
 - Display names, bios and profile photos go through the same check.
 - Any recipe or profile can be reported, and any user blocked. A block removes follows both ways and hides both people from each other. Reports and held items alert the operator.
@@ -104,6 +104,8 @@ Every record carries a schema number. An app that is too old to understand a rec
 ## Server drafting
 
 Only for phones without Apple Intelligence, only after the user agrees, and only when signed in. Transcripts are length-capped, quota is counted in D1 before the call, and a global daily limit turns the feature off. Everyone else gets the editor with the transcript alongside.
+
+Gemma 4 writes the draft. It is given a strict JSON schema, but Workers AI doesn't promise to follow one, so the reply is validated and asked for once more before giving up. Cloudflare's own extraction model, Clairic, does guarantee types, but it copies exact words, so steps would keep every "um" and "no, wait".
 
 ## Failure behaviour
 
