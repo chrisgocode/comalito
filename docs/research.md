@@ -21,6 +21,7 @@ From the iOS 27.2 SDK interfaces:
 - `SpeechTranscriber.isAvailable` can be false on older hardware. `DictationTranscriber` has no such flag, so it is the fallback.
 - Word timings are available through the `audioTimeRange` attribute.
 - The on-device context window is 4,096 tokens on iOS 26 and was 8,192 on this Mac (macOS 27). `contextSize` reports it.
+- The iOS 26.0 simulator has no `SpeechTranscriber`. It reports the language model as available, then every request fails. The app must treat a failed request like an unavailable model, and the pipeline lives in the Swift package so real models can be tested on a Mac.
 - Foundation Models need an Apple Intelligence device with the feature turned on, so a fallback is required.
 
 ## Cloudflare
