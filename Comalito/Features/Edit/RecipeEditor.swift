@@ -9,7 +9,6 @@ struct RecipeEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var content: RecipeContent
     @State private var isAskingWhy = false
-    @State private var isDiscarding = false
 
     init(recipe: RecipeRecord?) {
         self.recipe = recipe
@@ -27,16 +26,7 @@ struct RecipeEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(hasEdits)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { if hasEdits { isDiscarding = true } else { dismiss() } }
-                        .confirmationDialog(
-                            "Discard your changes?",
-                            isPresented: $isDiscarding,
-                            titleVisibility: .visible
-                        ) {
-                            Button("Discard", role: .destructive) { dismiss() }
-                        }
-                }
+                ToolbarItem(placement: .cancellationAction) { DiscardButton(hasEdits: hasEdits) }
                 ToolbarItem(placement: .confirmationAction) {
                     SaveButton(action: save).disabled(
                         content.title.trimmingCharacters(in: .whitespaces).isEmpty
@@ -164,6 +154,8 @@ struct RecipeForm: View {
         }
         .listStyle(.plain)
         .listRowSpacing(8)
+        // Shows the handles for moving lines and the buttons for removing them.
+        .environment(\.editMode, .constant(.active))
         .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
@@ -207,7 +199,7 @@ struct RecipeForm: View {
                     .submitLabel(.next)
                     .onSubmit { focus = .name(line.wrappedValue.id) }
                     .field()
-                    .frame(width: isLarge ? nil : 112)
+                    .frame(width: isLarge ? nil : 96)
                 VStack(alignment: .leading, spacing: 2) {
                     TextField("Ingredient", text: line.name, prompt: .hint("Ingredient"), axis: .vertical)
                         .type(.body)
@@ -218,7 +210,6 @@ struct RecipeForm: View {
                 }
                 .field()
             }
-            handle
         }
     }
 
@@ -240,15 +231,7 @@ struct RecipeForm: View {
                 }
             }
             .field()
-            handle
         }
-    }
-
-    private var handle: some View {
-        Image(systemName: "line.3.horizontal")
-            .foregroundStyle(Color.secondaryInk)
-            .frame(width: 32, height: 44)
-            .accessibilityHidden(true)
     }
 
     private func add(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {

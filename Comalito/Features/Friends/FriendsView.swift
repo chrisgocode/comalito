@@ -23,7 +23,11 @@ struct FriendsView: View {
                             row(recipe).onAppear { if recipe.id == feed.recipes.last?.id { loadMore() } }
                         }
                     } else if isOffline {
-                        offline
+                        StatusBox(
+                            icon: "wifi.slash",
+                            title: "You’re offline",
+                            text: "The recipes of people you follow show up once you’re connected."
+                        )
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 120)
                     }

@@ -76,6 +76,7 @@ struct HearButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isPlaying ? Text("Stop") : Text(text))
+        .accessibilityValue(Text(Duration.seconds(time.rounded()).formatted(.units(width: .wide))))
     }
 }
 

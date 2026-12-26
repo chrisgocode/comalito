@@ -7,6 +7,7 @@ struct DraftView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var content: RecipeContent
     @State private var flags: [RecipeDraft.Flag]
     /// Answered lines and the amount each had before, for Undo.
@@ -18,12 +19,13 @@ struct DraftView: View {
     init(memo: MemoRecord) {
         self.memo = memo
         let draft = memo.draft ?? RecipeDraft(content: RecipeContent())
-        isByHand = draft.isEmpty
+        isByHand = draft.isByHand
         isSaved = memo.stage == .reviewed
         var content = draft.content
-        if draft.isEmpty {
-            content.ingredients = [Ingredient()]
-            content.steps = [Step()]
+        if draft.isByHand {
+            // Somewhere to start.
+            if content.ingredients.isEmpty { content.ingredients = [Ingredient()] }
+            if content.steps.isEmpty { content.steps = [Step()] }
         }
         _content = State(initialValue: content)
         _flags = State(initialValue: draft.flags)
@@ -54,7 +56,7 @@ struct DraftView: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 if isSaved {
-                    Button("Close", systemImage: "xmark") { dismiss() }
+                    DiscardButton(hasEdits: hasEdits)
                 } else {
                     DeleteMemoButton(id: memo.id)
                 }
@@ -62,11 +64,26 @@ struct DraftView: View {
             ToolbarItem(placement: .topBarTrailing) { play }
         }
         .sheet(item: $editing) { LineEditor(line: $0, content: $content) }
+        .interactiveDismissDisabled(isSaved && hasEdits)
+        // Also when the app is put away, since it may not come back.
+        .onChange(of: scenePhase) { if scenePhase != .active { keep() } }
+        .onDisappear {
+            model.player.stop()
+            keep()
+        }
         .onAppear {
             // Saved before, and perhaps edited since: check the recipe as it is now.
-            if isSaved, let recipe = memo.recipeID.flatMap({ model.library.recipe($0) }) { content = recipe.content }
+            if isSaved, let recipe { content = recipe.content }
         }
     }
+
+    /// Set once it was saved before.
+    private var recipe: RecipeRecord? { memo.recipeID.flatMap { model.library.recipe($0) } }
+
+    private var hasEdits: Bool { !answered.isEmpty || recipe.map { $0.content != content } ?? false }
+
+    /// "Keep for later" keeps what was checked too. Does nothing once the recipe is saved or the recording deleted.
+    private func keep() { model.save { try model.library.keepDraft(memo.id, content, openFlags: open) } }
 
     private var play: some View {
         let url = model.library.memoURL(memo.id)
@@ -154,7 +171,6 @@ struct DraftView: View {
         var checked = content.tidied()
         if !isSaved { checked.rim = .suggested(title: checked.title, ingredients: checked.ingredients) }
         guard model.save({ id = try model.library.finishMemo(memo.id, as: checked, openFlags: open) }) else { return }
-        model.player.stop()
         dismiss()
         if !isSaved, let recipe = id.flatMap({ model.library.recipe($0) }) {
             model.section = .recipes

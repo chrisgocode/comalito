@@ -16,10 +16,21 @@ struct VisibilityView: View {
         self.recipe = recipe
         self.meals = meals
         _isForAnyone = State(initialValue: recipe.publication != .onlyMe)
+        _photo = State(initialValue: Self.livePhoto(recipe, meals))
+    }
+
+    /// The meal whose photo is public now.
+    private static func livePhoto(_ recipe: RecipeRecord, _ meals: [MealRecord]) -> UUID? {
+        recipe.livePhotoID.flatMap { live in meals.first { $0.photoID == live }?.id }
     }
 
     private var photos: [MealRecord] { meals.filter { $0.photoID != nil } }
     private var isShared: Bool { recipe.publication != .onlyMe }
+    private var isPublic: Bool { recipe.publication == .isPublic || recipe.publication == .hidden }
+    /// Whether publishing would change what others see.
+    private var hasChanges: Bool {
+        !isPublic || recipe.hasUnpublishedChanges || photo != Self.livePhoto(recipe, meals)
+    }
 
     var body: some View {
         NavigationStack {
@@ -130,10 +141,16 @@ struct VisibilityView: View {
     }
 
     @ViewBuilder private var action: some View {
-        if isForAnyone {
-            Button(action: publish) { if isWorking { ProgressView().tint(Color.onAction) } else { Text("Publish") } }
-                .buttonStyle(.primary).disabled(isWorking || recipe.isReadOnly)
-        } else if isShared {
+        if isForAnyone, hasChanges {
+            Button(action: publish) {
+                if isWorking {
+                    ProgressView().tint(Color.onAction)
+                } else {
+                    Text(isPublic ? "Publish changes" : "Publish")
+                }
+            }
+            .buttonStyle(.primary).disabled(isWorking || recipe.isReadOnly)
+        } else if !isForAnyone, isShared {
             Button(action: unpublish) {
                 if isWorking { ProgressView().tint(Color.onAction) } else { Text("Go back to Only me") }
             }
@@ -145,6 +162,7 @@ struct VisibilityView: View {
         // Only ids: signing in opens another library, with its own records.
         let id = recipe.id
         let photo = photo
+        let isPublic = isPublic
         model.signedIn(for: .publish, needsProfile: true) {
             isWorking = true
             defer { isWorking = false }
@@ -155,7 +173,9 @@ struct VisibilityView: View {
                 dismiss()
             } catch {
                 model.problem =
-                    "That couldn’t be published. Check your connection and try again. Nobody can see it yet."
+                    isPublic
+                    ? "Your changes couldn’t be published. Check your connection and try again. People still see it as it was."
+                    : "That couldn’t be published. Check your connection and try again. Nobody can see it yet."
             }
         }
     }
@@ -187,7 +207,7 @@ struct PublicationBox: View {
             StatusBox(icon: "clock", title: "Being checked", text: "Only you can see it until that’s done.")
         case .isPublic:
             StatusBox(icon: "globe", title: "Public", text: publicText) {
-                if hasNewer {
+                if recipe.hasUnpublishedChanges {
                     Button("Publish changes", action: publish).buttonStyle(.box).padding(.top, 8)
                 }
             }
@@ -209,11 +229,10 @@ struct PublicationBox: View {
         }
     }
 
-    /// Changes made since stay private until they are published too.
-    private var hasNewer: Bool { recipe.liveVersionID.map { $0 != recipe.versionID } ?? false }
-
     private var publicText: LocalizedStringKey {
-        hasNewer ? "Anyone can see it as it was. Your latest changes are only yours." : "Anyone can see this recipe."
+        recipe.hasUnpublishedChanges
+            ? "Anyone can see it as it was. Your latest changes are only yours."
+            : "Anyone can see this recipe."
     }
 
     private static func reason(_ code: String) -> LocalizedStringKey {

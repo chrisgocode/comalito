@@ -84,6 +84,9 @@ enum StoreMigrations: SchemaMigrationPlan {
         self.schema = schema
     }
 
+    /// Changes made since it was published stay private until they are published too.
+    public var hasUnpublishedChanges: Bool { liveVersionID.map { $0 != versionID } ?? false }
+
     public enum Publication: Hashable, Sendable {
         case onlyMe
         case checking

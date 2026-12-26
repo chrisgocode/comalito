@@ -46,7 +46,7 @@ struct PublicRecipeView: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 8)
                 if let from = recipe.content.from {
-                    Text("from \(from)").type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 4)
+                    Text("from \(from)").type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 12)
                 }
                 RecipeBody(content: recipe.content, servings: $servings).padding(.top, 14)
                 changes
@@ -55,8 +55,8 @@ struct PublicRecipeView: View {
             .padding(.horizontal, Space.margin)
             .padding(.bottom, 28)
         }
+        .recipeTop(recipe.content.title, hasPlate: recipe.photoId != nil && !typeSize.isAccessibilitySize)
         .background(Color.ground)
-        .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
         .safeAreaBar(edge: .bottom) { action.padding(.horizontal, Space.margin).padding(.bottom, 4) }
         .toolbar { toolbar }

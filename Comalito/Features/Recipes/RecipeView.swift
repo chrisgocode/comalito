@@ -8,11 +8,9 @@ struct RecipeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorScheme) private var colorScheme
     @Query private var meals: [MealRecord]
     @State private var servings: Int?
     @State private var changes: [DatedChange] = []
-    @State private var isNameHidden = false
     @State private var sheet: Sheet?
     @State private var isDeleting = false
 
@@ -58,15 +56,7 @@ struct RecipeView: View {
             .padding(.horizontal, Space.margin)
             .padding(.bottom, 28)
         }
-        .onScrollGeometryChange(for: Bool.self) {
-            $0.contentOffset.y + $0.contentInsets.top > 210
-        } action: { _, isPast in
-            isNameHidden = isPast
-        }
-        // The iron under the bar would tint its fade a muddy grey, so there is no fade until the pile is past.
-        .scrollEdgeEffectHidden(!isNameHidden && !meals.isEmpty, for: .top)
-        // Nor may the iron turn the clock white, which is lost beside it.
-        .toolbarColorScheme(colorScheme, for: .navigationBar)
+        .recipeTop(recipe.title, hasPlate: !meals.isEmpty)
         .safeAreaBar(edge: .bottom) {
             Group {
                 // Without steps there is nothing to walk through.
@@ -81,8 +71,6 @@ struct RecipeView: View {
             .padding(.bottom, 4)
         }
         .background(Color.ground)
-        .navigationTitle(isNameHidden ? recipe.title : "")
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .toolbarVisibility(.hidden, for: .tabBar)
         .sheet(item: $sheet) { sheet in
@@ -95,6 +83,7 @@ struct RecipeView: View {
         }
         .task(id: recipe.versionID) { changes = model.library.changes(in: recipe) }
         .task { try? model.library.markOpened(recipe.id) }
+        .onDisappear { model.player.stop() }
     }
 
     // MARK: - Header
@@ -121,18 +110,21 @@ struct RecipeView: View {
             name.padding(.top, 8)
         }
         if let memo {
-            HearButton(text: hearText, time: memo.duration, url: model.library.memoURL(memo.id)).padding(.vertical, 8)
+            HearButton(text: hearText, time: memo.duration, url: model.library.memoURL(memo.id))
+                .padding(.top, 14).padding(.bottom, 8)
         } else if let source = recipe.forkedName {
-            Text("Yours, from \(source)").type(.supporting).foregroundStyle(Color.secondaryInk).padding(.vertical, 6)
+            Text("Yours, from \(source)").type(.supporting).foregroundStyle(Color.secondaryInk)
+                .padding(.top, 12).padding(.bottom, 6)
         } else if let from = content.from {
-            Text("from \(from)").type(.supporting).foregroundStyle(Color.secondaryInk).padding(.vertical, 6)
+            Text("from \(from)").type(.supporting).foregroundStyle(Color.secondaryInk)
+                .padding(.top, 12).padding(.bottom, 6)
         }
     }
 
     private var memo: MemoRecord? { recipe.memoID.flatMap { model.library.memo($0) } }
 
     private var hearText: String {
-        recipe.from.map { String(localized: "Hear \($0) tell it,") } ?? String(localized: "Hear it told,")
+        recipe.from.map { String(localized: "Hear \($0) tell it,") } ?? String(localized: "Hear the recording,")
     }
 
     private var cookedLink: some View {
@@ -216,12 +208,66 @@ struct RecipeView: View {
             }
             .confirmationDialog("Delete \(recipe.title)?", isPresented: $isDeleting, titleVisibility: .visible) {
                 Button("Delete recipe", role: .destructive) {
-                    if model.save({ try model.library.deleteRecipe(recipe.id) }) { dismiss() }
+                    guard model.save({ try model.library.deleteRecipe(recipe.id) }) else { return }
+                    model.timers.stopAll { $0 == recipe.id }
+                    dismiss()
                 }
             } message: {
                 Text("You can put it back for 30 days. The meals you cooked stay.")
             }
         }
+    }
+}
+
+extension View {
+    /// The top of a recipe: the name moves into the bar once it has scrolled away, and a plate under the bar never
+    /// hides the clock or the battery.
+    func recipeTop(_ title: String, hasPlate: Bool) -> some View {
+        modifier(RecipeTop(title: title, hasPlate: hasPlate))
+    }
+}
+
+private struct RecipeTop: ViewModifier {
+    var title: String
+    var hasPlate: Bool
+
+    private enum Place { case top, underBar, pastName }
+
+    @State private var place = Place.top
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Place.self) {
+                let offset = $0.contentOffset.y + $0.contentInsets.top
+                return offset > (hasPlate ? 210 : 60) ? .pastName : offset > 8 ? .underBar : .top
+            } action: {
+                place = $1
+            }
+            // The iron under the bar would tint its fade a muddy grey, so there is no fade until the pile is past.
+            .scrollEdgeEffectHidden(place != .pastName && hasPlate, for: .top)
+            .overlay(alignment: .top) {
+                if hasPlate {
+                    statusStrip.opacity(place == .top ? 0 : 1).animation(.easeInOut(duration: 0.2), value: place)
+                }
+            }
+            .navigationTitle(place == .pastName ? title : "")
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Plain ground behind the clock and battery, fading out before the buttons.
+    private var statusStrip: some View {
+        GeometryReader { area in
+            LinearGradient(
+                stops: [.init(color: .ground, location: 0.7), .init(color: .ground.opacity(0), location: 1)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            // What is left without the 54 of the buttons.
+            .frame(height: max(0, area.safeAreaInsets.top - 54) + 12)
+            .offset(y: -area.safeAreaInsets.top)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

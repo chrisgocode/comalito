@@ -98,6 +98,7 @@ import SwiftUI
         linkedRecipe = nil
         talk = talk == nil ? nil : openMemo.map(Talk.memo)
         messageHosts = []
+        timers.stopAll { library.recipe($0) == nil }
         session.resume()
     }
 

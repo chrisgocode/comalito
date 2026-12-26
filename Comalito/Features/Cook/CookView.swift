@@ -4,18 +4,18 @@ import UIKit
 
 /// One step at a time, readable from across the kitchen.
 struct CookView: View {
-    var cooking: AppModel.Cooking
-
     @Environment(AppModel.self) private var model
     @Environment(CookTimers.self) private var timers
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Changes when another recipe's timer is tapped.
+    @State private var cooking: AppModel.Cooking
     @State private var step: Int
     @State private var isShowingAll = false
     @State private var isAddingMeal = false
 
     init(cooking: AppModel.Cooking) {
-        self.cooking = cooking
+        _cooking = State(initialValue: cooking)
         _step = State(initialValue: cooking.step ?? 0)
     }
 
@@ -50,12 +50,13 @@ struct CookView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Space.margin)
             .padding(.vertical, 12)
-            .id(step)
+            .id("\(recipe.id) \(step)")
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaBar(edge: .bottom) { controls(recipe, count: count, timer: timer) }
         .background(Color.ground)
         .navigationTitle("Step \(step + 1) of \(count)")
+        .navigationSubtitle(scaledServings(content).map { Text("Serves \($0)") } ?? Text(verbatim: ""))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
@@ -65,6 +66,11 @@ struct CookView: View {
         }
         .sheet(isPresented: $isShowingAll) { AllStepsView(content: content, servings: cooking.servings, step: $step) }
         .sheet(isPresented: $isAddingMeal, onDismiss: { dismiss() }) { MealEditor(meal: nil, recipe: recipe) }
+    }
+
+    /// Said only when the amounts differ from the written ones.
+    private func scaledServings(_ content: RecipeContent) -> Int? {
+        cooking.servings.flatMap { $0 == content.servings ? nil : $0 }
     }
 
     /// Long steps are set smaller, so the timer still fits below them.
@@ -87,7 +93,9 @@ struct CookView: View {
     // MARK: - Timer
 
     @ViewBuilder private func dial(_ recipe: RecipeRecord, minutes: Int, timer: CookTimer?) -> some View {
-        let start = { timers.start(recipe: recipe.id, title: recipe.title, step: step, length: Double(minutes) * 60) }
+        let start = {
+            timers.start(recipe, step: step, servings: cooking.servings, length: Double(minutes) * 60)
+        }
         if typeSize.isAccessibilitySize {
             HStack {
                 Group {
@@ -126,7 +134,10 @@ struct CookView: View {
             ForEach(timers.timers.filter { $0.id != timer?.id }.sorted { $0.left(at: .now) > $1.left(at: .now) }) {
                 other in
                 TimerBar(timer: other, showsRecipe: other.recipeID != recipe.id) {
-                    if other.recipeID == recipe.id { step = other.step }
+                    if other.recipeID != recipe.id {
+                        cooking = .init(recipeID: other.recipeID, servings: other.servings)
+                    }
+                    step = other.step
                 }
             }
             if timers.canOnlyRingHere, !timers.timers.isEmpty {
@@ -134,7 +145,7 @@ struct CookView: View {
                     .type(.supporting).foregroundStyle(Color.secondaryInk)
             }
             TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                if let timer, !timer.isPaused, timer.left(at: timeline.date) <= 0 {
+                if let timer, timer.hasFinished(at: timeline.date) {
                     HStack(spacing: 10) {
                         Button("1 more minute") { timers.addMinute(timer) }.buttonStyle(
                             FinishedButtonStyle(isMain: false)
@@ -237,34 +248,57 @@ private struct Dial<Controls: View>: View {
     }
 }
 
-/// A timer from another step.
+/// A timer from another step, or another recipe.
 private struct TimerBar: View {
     var timer: CookTimer
     var showsRecipe: Bool
     var open: () -> Void
 
+    @Environment(CookTimers.self) private var timers
+
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 12) {
-                TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                    Circle()
-                        .trim(from: 1 - max(0, timer.left(at: timeline.date) / max(1, timer.length)), to: 1)
-                        .stroke(Color(red: 0.54, green: 0.71, blue: 1), style: .init(lineWidth: 5))
-                        .rotationEffect(.degrees(-90))
-                        .background { Circle().stroke(Color.ironControl, lineWidth: 5) }
+        TimelineView(.periodic(from: .now, by: 1)) { timeline in
+            HStack(spacing: 0) {
+                Button(action: open) {
+                    HStack(spacing: 12) {
+                        Circle()
+                            .trim(from: 1 - max(0, timer.left(at: timeline.date) / max(1, timer.length)), to: 1)
+                            .stroke(
+                                timer.isPaused ? Color.onIron : Color(red: 0.54, green: 0.71, blue: 1),
+                                style: .init(lineWidth: 5)
+                            )
+                            .rotationEffect(.degrees(-90))
+                            .background { Circle().stroke(Color.ironControl, lineWidth: 5) }
+                            .frame(width: 26, height: 26)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if showsRecipe { Text(timer.title).type(.body) }
+                            Text(step).type(showsRecipe ? .supporting : .body)
+                        }
+                        .lineLimit(1)
+                        Spacer()
+                        TimerText(timer: timer).font(.system(size: 22, weight: .semibold).width(.expanded))
+                    }
+                    .padding(.leading, 16)
+                    .padding(.trailing, timer.hasFinished(at: timeline.date) ? 4 : 16)
+                    .frame(minHeight: 60)
+                    .contentShape(.rect)
                 }
-                .frame(width: 26, height: 26)
-                Text(showsRecipe ? "\(timer.title), step \(timer.step + 1)" : "Step \(timer.step + 1)").type(.body)
-                    .lineLimit(1)
-                Spacer()
-                TimerText(timer: timer).font(.system(size: 22, weight: .semibold).width(.expanded))
+                if timer.hasFinished(at: timeline.date) {
+                    Button("Stop") { timers.stop(timer) }
+                        .type(.button).padding(.leading, 10).padding(.trailing, 20)
+                        .frame(minHeight: 60)
+                        .contentShape(.rect)
+                }
             }
-            .foregroundStyle(Color.onIron)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 60)
-            .background(Color.iron, in: .capsule)
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(Color.onIron)
+        .background(Color.iron, in: .capsule)
+    }
+
+    private var step: String {
+        let step = String(localized: "Step \(timer.step + 1)")
+        return timer.isPaused ? String(localized: "\(step), paused") : step
     }
 }
 
@@ -280,6 +314,9 @@ private struct AllStepsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     let factor = Double(servings ?? content.servings ?? 1) / Double(content.servings ?? 1)
                     SectionTitle("Ingredients")
+                    if let shown = servings ?? content.servings {
+                        Text("Serves \(shown)").type(.supporting).foregroundStyle(Color.secondaryInk)
+                    }
                     ForEach(content.ingredients) {
                         AmountRow(amount: Amount.display($0.amount, scaledBy: factor), name: $0.name)
                     }

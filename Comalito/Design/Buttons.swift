@@ -67,6 +67,20 @@ extension ButtonStyle where Self == IronButtonStyle {
     static var ironMain: Self { IronButtonStyle(isMain: true) }
 }
 
+/// Closes an editor, asking first when something would be lost.
+struct DiscardButton: View {
+    var hasEdits: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var isAsking = false
+
+    var body: some View {
+        Button("Close", systemImage: "xmark") { if hasEdits { isAsking = true } else { dismiss() } }
+            .confirmationDialog("Discard your changes?", isPresented: $isAsking, titleVisibility: .visible) {
+                Button("Discard", role: .destructive) { dismiss() }
+            }
+    }
+}
+
 /// Save in a toolbar, solid so it stands out from Close.
 struct SaveButton: View {
     var title: LocalizedStringKey = "Save"
@@ -96,7 +110,7 @@ struct ChoiceRow: View {
                     .font(.title2)
                     .foregroundStyle(isChosen ? Color.action : Color.secondaryInk)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).type(detail == nil ? .body : .button)
+                    Text(title).type(.body)
                     if let detail { Text(detail).type(.supporting).foregroundStyle(Color.secondaryInk) }
                 }
                 Spacer(minLength: 0)

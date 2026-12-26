@@ -12,6 +12,7 @@ struct MealEditor: View {
     @Query(filter: #Predicate<RecipeRecord> { $0.deletedAt == nil }, sort: \RecipeRecord.title) private var recipes:
         [RecipeRecord]
     @State private var entry: Library.MealEntry
+    @State private var original: Library.MealEntry
     @State private var photo: PhotoFiles.Prepared?
     @State private var photoImage: UIImage?
     @State private var picked: PhotosPickerItem?
@@ -36,6 +37,7 @@ struct MealEditor: View {
             entry.rim = recipe.content.rim
         }
         _entry = State(initialValue: entry)
+        _original = State(initialValue: entry)
     }
 
     var body: some View {
@@ -61,11 +63,12 @@ struct MealEditor: View {
             .navigationTitle(meal == nil ? "Add a meal" : "Edit meal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { DiscardButton(hasEdits: hasEdits) }
                 ToolbarItem(placement: .confirmationAction) {
                     SaveButton(action: save).disabled(isReadingPhoto)
                 }
             }
+            .interactiveDismissDisabled(hasEdits)
         }
         .presentsMessages()
         .task { if let id = entry.photoID { photoImage = await model.session.photo(id, .large).flatMap(UIImage.init) } }
@@ -86,6 +89,8 @@ struct MealEditor: View {
 
     private var recipe: RecipeRecord? { entry.recipeID.flatMap { id in recipes.first { $0.id == id } } }
 
+    private var hasEdits: Bool { entry != original || photo != nil || isReadingPhoto || nextTime != nil }
+
     /// What a meal without a name is called, so a photo alone can be saved.
     private var plainName: String {
         switch Calendar.current.component(.hour, from: entry.cookedAt) {
@@ -103,31 +108,40 @@ struct MealEditor: View {
                 if let photoImage {
                     CroppedPhoto(image: photoImage, crop: entry.crop ?? .centred, diameter: 250)
                 } else {
-                    Plate(rim: entry.rim, diameter: 200).overlay { if isReadingPhoto { ProgressView() } }
+                    Menu {
+                        photoChoices
+                    } label: {
+                        Plate(rim: entry.rim, diameter: 200).overlay { if isReadingPhoto { ProgressView() } }
+                    }
+                    .buttonStyle(.plain)
+                    // The button below does the same.
+                    .accessibilityHidden(true)
                 }
             }
             .padding(.top, 6)
             HStack(spacing: 10) {
                 if photoImage != nil { Button("Adjust") { isAdjusting = true } }
-                Menu(photoImage == nil ? "Add a photo" : "Change photo") {
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        Button("Take a photo", systemImage: "camera") { isTakingPhoto = true }
-                    }
-                    // A PhotosPicker inside a menu never opens.
-                    Button("Choose a photo", systemImage: "photo") { isChoosing = true }
-                    if photoImage != nil {
-                        Button("Remove photo", systemImage: "trash", role: .destructive) {
-                            photo = nil
-                            photoImage = nil
-                            entry.photoID = nil
-                            entry.crop = nil
-                        }
-                    }
-                }
+                Menu(photoImage == nil ? "Add a photo" : "Change photo") { photoChoices }
             }
             .buttonStyle(.secondaryFill)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var photoChoices: some View {
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            Button("Take a photo", systemImage: "camera") { isTakingPhoto = true }
+        }
+        // A PhotosPicker inside a menu never opens.
+        Button("Choose a photo", systemImage: "photo") { isChoosing = true }
+        if photoImage != nil {
+            Button("Remove photo", systemImage: "trash", role: .destructive) {
+                photo = nil
+                photoImage = nil
+                entry.photoID = nil
+                entry.crop = nil
+            }
+        }
     }
 
     private func read(_ load: @escaping () async throws -> Data?) {
@@ -289,14 +303,13 @@ private struct StarPicker: View {
     @Binding var stars: Int?
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             ForEach(1...5, id: \.self) { star in
                 Button {
                     stars = stars == star ? nil : star
                 } label: {
-                    Image(systemName: "star.fill")
-                        .foregroundStyle(star <= (stars ?? 0) ? Color.ink : Color.port.opacity(0.55))
-                        .frame(width: 34, height: 44)
+                    Star(isGiven: star <= (stars ?? 0))
+                        .frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)

@@ -188,14 +188,23 @@ struct RecipeMealsView: View {
     }
 }
 
+/// Outlined until it is given, so the difference is more than a shade.
+struct Star: View {
+    var isGiven: Bool
+
+    var body: some View {
+        Image(systemName: isGiven ? "star.fill" : "star")
+            .foregroundStyle(isGiven ? Color.ink : Color.secondaryInk)
+    }
+}
+
 struct Stars: View {
     var count: Int
 
     var body: some View {
         HStack(spacing: 5) {
             ForEach(1...5, id: \.self) { star in
-                Image(systemName: "star.fill").font(.footnote)
-                    .foregroundStyle(star <= count ? Color.ink : Color.port.opacity(0.55))
+                Star(isGiven: star <= count).font(.footnote)
             }
         }
         .accessibilityElement()

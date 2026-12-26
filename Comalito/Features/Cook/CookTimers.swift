@@ -11,6 +11,8 @@ struct CookTimer: Codable, Identifiable, Hashable {
     var recipeID: UUID
     var title: String
     var step: Int
+    /// Amounts were shown for this many people.
+    var servings: Int?
     var length: TimeInterval
     /// Nothing while paused.
     var endsAt: Date?
@@ -20,6 +22,8 @@ struct CookTimer: Codable, Identifiable, Hashable {
 
     /// Below zero once it has finished.
     func left(at date: Date) -> TimeInterval { endsAt?.timeIntervalSince(date) ?? leftWhenPaused }
+
+    func hasFinished(at date: Date) -> Bool { !isPaused && left(at: date) <= 0 }
 }
 
 /// Keeps timers across steps, recipes and launches. The system rings them, so they work on a locked, silent phone.
@@ -43,13 +47,22 @@ struct CookTimer: Codable, Identifiable, Hashable {
         ringHereIfNeeded()
     }
 
-    /// The timer that rings first, for the bar above the tabs.
-    var next: CookTimer? { timers.min { $0.left(at: .now) < $1.left(at: .now) } }
+    /// The timer that rings first, or has been ringing longest.
+    var next: CookTimer? { timers.filter { !$0.isPaused }.min { $0.left(at: .now) < $1.left(at: .now) } }
+
+    var nextPaused: CookTimer? { timers.filter(\.isPaused).min { $0.leftWhenPaused < $1.leftWhenPaused } }
 
     func timer(recipe: UUID, step: Int) -> CookTimer? { timers.first { $0.recipeID == recipe && $0.step == step } }
 
-    func start(recipe: UUID, title: String, step: Int, length: TimeInterval) {
-        let timer = CookTimer(recipeID: recipe, title: title, step: step, length: length, endsAt: .now + length)
+    func start(_ recipe: RecipeRecord, step: Int, servings: Int?, length: TimeInterval) {
+        let timer = CookTimer(
+            recipeID: recipe.id,
+            title: recipe.title,
+            step: step,
+            servings: servings,
+            length: length,
+            endsAt: .now + length
+        )
         timers.append(timer)
         schedule(timer)
     }
@@ -69,6 +82,11 @@ struct CookTimer: Codable, Identifiable, Hashable {
     func stop(_ timer: CookTimer) {
         cancelAlarm(timer)
         timers.removeAll { $0.id == timer.id }
+    }
+
+    /// For a recipe that was deleted, or that belongs to an account that signed out.
+    func stopAll(where isGone: (UUID) -> Bool) {
+        for timer in timers where isGone(timer.recipeID) { stop(timer) }
     }
 
     /// A system alarm can't be moved, so the timer gets a new one.
@@ -138,7 +156,7 @@ struct CookTimer: Codable, Identifiable, Hashable {
         ringing?.cancel()
         ringing = Task {
             while !Task.isCancelled, !timers.isEmpty {
-                if canOnlyRingHere, timers.contains(where: { !$0.isPaused && $0.left(at: .now) <= 0 }) {
+                if canOnlyRingHere, timers.contains(where: { $0.hasFinished(at: .now) }) {
                     AudioServicesPlayAlertSound(SystemSoundID(1005))
                 }
                 try? await Task.sleep(for: .seconds(2))
