@@ -1,0 +1,414 @@
+import ComalitoKit
+import PhotosUI
+import SwiftData
+import SwiftUI
+
+/// Adds or edits a meal. "Change for next time" also edits the recipe, with the same Save.
+struct MealEditor: View {
+    var meal: MealRecord?
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Query(filter: #Predicate<RecipeRecord> { $0.deletedAt == nil }, sort: \RecipeRecord.title) private var recipes:
+        [RecipeRecord]
+    @State private var entry: Library.MealEntry
+    @State private var photo: PhotoFiles.Prepared?
+    @State private var photoImage: UIImage?
+    @State private var picked: PhotosPickerItem?
+    @State private var isTakingPhoto = false
+    @State private var isAdjusting = false
+    @State private var isReadingPhoto = false
+    @State private var nextTime: NextTime?
+
+    struct NextTime: Hashable {
+        var lineID: UUID
+        var amount: String
+        var why = ""
+    }
+
+    init(meal: MealRecord?, recipe: RecipeRecord?) {
+        self.meal = meal
+        var entry = meal.map(Library.MealEntry.init) ?? Library.MealEntry()
+        if let recipe {
+            entry.recipeID = recipe.id
+            entry.title = recipe.title
+            entry.rim = recipe.content.rim
+        }
+        _entry = State(initialValue: entry)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 0) {
+                    photoSection.padding(.bottom, 18)
+                    recipeRow
+                    FormRow(title: "Date") {
+                        DatePicker("Date", selection: $entry.cookedAt, in: ...Date.now, displayedComponents: .date)
+                            .labelsHidden()
+                    }
+                    FormRow(title: "Stars") { StarPicker(stars: $entry.stars) }
+                    noteField
+                    if let recipe, !recipe.isReadOnly, meal == nil { nextTimeSection(recipe) }
+                }
+                .foregroundStyle(Color.ink)
+                .padding(.horizontal, Space.margin)
+                .padding(.bottom, 32)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Color.ground)
+            .navigationTitle(meal == nil ? "Add a meal" : "Edit meal")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).fontWeight(.semibold).disabled(isReadingPhoto || !hasSubject)
+                }
+            }
+        }
+        .presentsMessages()
+        .task { if let id = entry.photoID { photoImage = await model.session.photo(id, .large).flatMap(UIImage.init) } }
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            read { try await item.loadTransferable(type: Data.self) }
+        }
+        .fullScreenCover(isPresented: $isTakingPhoto) {
+            CameraView { data in read { data } }.ignoresSafeArea()
+        }
+        .sheet(isPresented: $isAdjusting) {
+            if let photoImage { CropView(image: photoImage, crop: $entry.crop) }
+        }
+    }
+
+    private var recipe: RecipeRecord? { entry.recipeID.flatMap { id in recipes.first { $0.id == id } } }
+    private var hasSubject: Bool { recipe != nil || !entry.title.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    // MARK: - Photo
+
+    private var photoSection: some View {
+        VStack(spacing: 14) {
+            Group {
+                if let photoImage {
+                    CroppedPhoto(image: photoImage, crop: entry.crop ?? .centred, diameter: 250)
+                } else {
+                    Plate(rim: entry.rim, diameter: 200).overlay { if isReadingPhoto { ProgressView() } }
+                }
+            }
+            .padding(.top, 6)
+            HStack(spacing: 10) {
+                if photoImage != nil { Button("Adjust") { isAdjusting = true } }
+                Menu(photoImage == nil ? "Add a photo" : "Change photo") {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button("Take a photo", systemImage: "camera") { isTakingPhoto = true }
+                    }
+                    PhotosPicker(selection: $picked, matching: .images) {
+                        Label("Choose a photo", systemImage: "photo")
+                    }
+                    if photoImage != nil {
+                        Button("Remove photo", systemImage: "trash", role: .destructive) {
+                            photo = nil
+                            photoImage = nil
+                            entry.photoID = nil
+                            entry.crop = nil
+                        }
+                    }
+                }
+            }
+            .buttonStyle(.secondaryFill)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func read(_ load: @escaping () async throws -> Data?) {
+        isReadingPhoto = true
+        Task {
+            defer { isReadingPhoto = false }
+            do {
+                guard let data = try await load() else { throw PhotoFiles.Failure.unreadable }
+                let prepared = try await PhotoFiles.prepare(data)
+                photo = prepared
+                entry.crop = prepared.crop
+                photoImage = UIImage(data: prepared.large)
+            } catch {
+                model.problem = "That photo couldn’t be opened. Try another one."
+            }
+        }
+    }
+
+    // MARK: - Fields
+
+    @ViewBuilder private var recipeRow: some View {
+        FormRow(title: "Recipe") {
+            Menu {
+                Button("None") { entry.recipeID = nil }
+                ForEach(recipes) { recipe in
+                    Button(recipe.title) {
+                        entry.recipeID = recipe.id
+                        entry.title = recipe.title
+                        entry.rim = recipe.content.rim
+                        nextTime = nil
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(recipe?.title ?? String(localized: "None")).multilineTextAlignment(.trailing)
+                    Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(Color.secondaryInk)
+                }
+                .foregroundStyle(Color.ink)
+                .frame(minHeight: 44)
+            }
+        }
+        if recipe == nil {
+            FormRow(title: "What was it?") {
+                TextField("Pizza night", text: $entry.title).multilineTextAlignment(.trailing).tint(Color.live)
+            }
+        }
+    }
+
+    private var noteField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Note").type(.supporting).foregroundStyle(Color.secondaryInk)
+            TextField("How did it turn out?", text: $entry.note, axis: .vertical).type(.body).tint(Color.live)
+            Rectangle().fill(Color.line).frame(height: 0.5).padding(.top, 8)
+        }
+        .padding(.top, 12)
+    }
+
+    // MARK: - Next time
+
+    @ViewBuilder private func nextTimeSection(_ recipe: RecipeRecord) -> some View {
+        let lines = recipe.content.ingredients
+        if let next = nextTime, let line = lines.first(where: { $0.id == next.lineID }) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("Change for next time").type(.body)
+                    Spacer()
+                    Button("Remove") { nextTime = nil }.type(.button)
+                }
+                .frame(minHeight: 48)
+                if let change = change(line, to: next.amount) {
+                    ChangeRow(name: change.name, old: change.old, new: change.new, size: 60).padding(.vertical, 8)
+                }
+                FormRow(title: "Ingredient") {
+                    Menu(line.name) {
+                        ForEach(lines) { other in
+                            Button(other.name) {
+                                nextTime = NextTime(lineID: other.id, amount: other.amount, why: next.why)
+                            }
+                        }
+                    }
+                }
+                FormRow(title: "Amount") {
+                    HStack(spacing: 10) {
+                        TextField("Amount", text: Binding(get: { next.amount }, set: { nextTime?.amount = $0 }))
+                            .multilineTextAlignment(.trailing).tint(Color.live)
+                        if let amount = Amount(next.amount) {
+                            HStack(spacing: 0) {
+                                Button("Less", systemImage: "minus") {
+                                    nextTime?.amount = amount.stepped(up: false).text
+                                }
+                                .frame(width: 46, height: 38)
+                                Button("More", systemImage: "plus") { nextTime?.amount = amount.stepped(up: true).text }
+                                    .frame(width: 46, height: 38)
+                            }
+                            .labelStyle(.iconOnly)
+                            .background(Color.fill, in: .capsule)
+                        }
+                    }
+                }
+                FormRow(title: "Why") {
+                    TextField("Too heavy", text: Binding(get: { next.why }, set: { nextTime?.why = $0 }))
+                        .multilineTextAlignment(.trailing).tint(Color.live)
+                }
+                Text("Save adds the meal and changes the recipe.")
+                    .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 10)
+            }
+        } else if let first = lines.first {
+            Button {
+                nextTime = NextTime(lineID: first.id, amount: first.amount)
+            } label: {
+                HStack {
+                    Text("Change for next time").type(.body)
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
+                }
+                .frame(minHeight: 48)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func change(_ line: Ingredient, to amount: String) -> RecipeChange? {
+        var new = line
+        new.amount = amount
+        return RecipeChange.between(RecipeContent(ingredients: [line]), RecipeContent(ingredients: [new])).first
+    }
+
+    // MARK: - Save
+
+    private func save() {
+        var changed: (content: RecipeContent, reason: String?)?
+        if let next = nextTime, var content = recipe?.content,
+            let index = content.ingredients.firstIndex(where: { $0.id == next.lineID })
+        {
+            content.ingredients[index].amount = next.amount
+            changed = (content, next.why)
+        }
+        let isSaved = model.save {
+            if let photo { entry.photoID = try model.library.addPhoto(large: photo.large, small: photo.small) }
+            try model.library.saveMeal(meal?.id ?? UUID(), entry, nextTime: changed)
+        }
+        if isSaved { dismiss() }
+    }
+}
+
+private struct StarPicker: View {
+    @Binding var stars: Int?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(1...5, id: \.self) { star in
+                Button {
+                    stars = stars == star ? nil : star
+                } label: {
+                    Image(systemName: "star.fill")
+                        .foregroundStyle(star <= (stars ?? 0) ? Color.ink : Color.port.opacity(0.55))
+                        .frame(width: 34, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: stars)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Stars")
+        .accessibilityValue(stars.map { "\($0)" } ?? String(localized: "None"))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: stars = min(5, (stars ?? 0) + 1)
+            case .decrement: stars = (stars ?? 0) <= 1 ? nil : (stars ?? 0) - 1
+            @unknown default: break
+            }
+        }
+    }
+}
+
+/// Moves and zooms the photo behind the round plate.
+private struct CropView: View {
+    var image: UIImage
+    @Binding var crop: PhotoCrop?
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: PhotoCrop
+    @State private var start: PhotoCrop?
+
+    private let diameter: CGFloat = 320
+
+    init(image: UIImage, crop: Binding<PhotoCrop?>) {
+        self.image = image
+        _crop = crop
+        _draft = State(initialValue: crop.wrappedValue ?? .centred)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 24) {
+                CroppedPhoto(image: image, crop: draft, diameter: diameter)
+                    .contentShape(.circle)
+                    .gesture(drag.simultaneously(with: zoom))
+                    .accessibilityLabel("Photo on the plate")
+                    .accessibilityZoomAction { action in
+                        draft = fitted(draft.x, draft.y, draft.radius * (action.direction == .zoomIn ? 0.85 : 1.18))
+                    }
+                Text("Drag to move. Pinch to zoom.").type(.supporting).foregroundStyle(Color.secondaryInk)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.ground)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        crop = draft
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var shorter: CGFloat { min(image.size.width, image.size.height) }
+
+    private var drag: some Gesture {
+        DragGesture()
+            .onChanged { value in
+                let from = start ?? draft
+                start = from
+                let points = diameter / (from.radius * 2 * shorter)
+                draft = fitted(
+                    from.x - value.translation.width / points / image.size.width,
+                    from.y - value.translation.height / points / image.size.height,
+                    from.radius
+                )
+            }
+            .onEnded { _ in start = nil }
+    }
+
+    private var zoom: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                let from = start ?? draft
+                start = from
+                draft = fitted(from.x, from.y, from.radius / value.magnification)
+            }
+            .onEnded { _ in start = nil }
+    }
+
+    /// Keeps the circle inside the photo.
+    private func fitted(_ x: Double, _ y: Double, _ radius: Double) -> PhotoCrop {
+        let radius = min(0.5, max(0.12, radius))
+        let marginX = radius * shorter / image.size.width
+        let marginY = radius * shorter / image.size.height
+        return PhotoCrop(x: min(max(x, marginX), 1 - marginX), y: min(max(y, marginY), 1 - marginY), radius: radius)
+    }
+}
+
+/// The system camera. SwiftUI has none of its own.
+private struct CameraView: UIViewControllerRepresentable {
+    var use: (Data) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let camera = UIImagePickerController()
+        camera.sourceType = .camera
+        camera.delegate = context.coordinator
+        return camera
+    }
+
+    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(use: use, dismiss: dismiss) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        private let use: (Data) -> Void
+        private let dismiss: DismissAction
+
+        init(use: @escaping (Data) -> Void, dismiss: DismissAction) {
+            self.use = use
+            self.dismiss = dismiss
+        }
+
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.95) {
+                use(data)
+            }
+            dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { dismiss() }
+    }
+}

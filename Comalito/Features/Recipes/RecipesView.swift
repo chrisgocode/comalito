@@ -1,0 +1,295 @@
+import ComalitoKit
+import SwiftData
+import SwiftUI
+
+struct RecipesView: View {
+    enum Order: String, CaseIterable {
+        case opened, cooked, name
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .opened: "Last opened"
+            case .cooked: "Most cooked"
+            case .name: "Name"
+            }
+        }
+    }
+
+    @Environment(AppModel.self) private var model
+    @AppStorage("recipeOrder") private var order = Order.opened
+    @Query(filter: #Predicate<RecipeRecord> { $0.deletedAt == nil }, sort: \RecipeRecord.openedAt, order: .reverse)
+    private var recipes: [RecipeRecord]
+    @Query(filter: #Predicate<MealRecord> { $0.deletedAt == nil }, sort: \MealRecord.cookedAt, order: .reverse)
+    private var meals: [MealRecord]
+    @Query(sort: \MemoRecord.createdAt, order: .reverse) private var memos: [MemoRecord]
+    @Namespace private var comals
+    @State private var isTyping = false
+
+    var body: some View {
+        @Bindable var model = model
+        let cooked = Dictionary(grouping: meals.filter { $0.recipeID != nil }, by: { $0.recipeID })
+        NavigationStack(path: $model.recipePath) {
+            Group {
+                if recipes.isEmpty, openMemos.isEmpty {
+                    FirstRunView(type: { isTyping = true })
+                } else {
+                    list(cooked)
+                }
+            }
+            .background(Color.ground)
+            .navigationTitle("Recipes")
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar { toolbar }
+            .navigationDestination(for: RecipeRecord.self) { recipe in
+                RecipeView(recipe: recipe).navigationTransition(.zoom(sourceID: recipe.id, in: comals))
+            }
+            .navigationDestination(for: MealRecord.self) { MealView(meal: $0) }
+            .navigationDestination(for: Destination.self) { $0.screen }
+        }
+        .sheet(isPresented: $isTyping) { NavigationStack { RecipeEditor(recipe: nil) } }
+    }
+
+    private var openMemos: [MemoRecord] { memos.filter { $0.stage != .reviewed } }
+
+    private func sorted(_ cooked: [UUID?: [MealRecord]]) -> [RecipeRecord] {
+        switch order {
+        case .opened: recipes
+        case .cooked: recipes.sorted { (cooked[$0.id]?.count ?? 0) > (cooked[$1.id]?.count ?? 0) }
+        case .name: recipes.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }
+    }
+
+    private func list(_ cooked: [UUID?: [MealRecord]]) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                if (model.session.sync?.state) == .signedOut { SignedOutNotice().padding(.bottom, 12) }
+                ForEach(openMemos) { MemoRow(memo: $0) }
+                ForEach(sorted(cooked)) { recipe in
+                    NavigationLink(value: recipe) {
+                        RecipeRow(recipe: recipe, meals: cooked[recipe.id] ?? [], transition: comals)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, Space.margin)
+            .padding(.bottom, 24)
+        }
+        .scrollClipDisabled()
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if recipes.count > 1 {
+                Menu("Sort", systemImage: "arrow.up.arrow.down") {
+                    Picker("Sort", selection: $order) {
+                        ForEach(Order.allCases, id: \.self) { Text($0.title) }
+                    }
+                }
+            }
+            Menu("Add", systemImage: "plus") {
+                Button("Import memo", systemImage: "waveform") { model.isImporting = true }
+                Button("Type", systemImage: "keyboard") { isTyping = true }
+            }
+            NavigationLink(value: Destination.profile) { Label("You", systemImage: "person") }
+        }
+    }
+}
+
+/// Screens reached from more than one place.
+enum Destination: Hashable {
+    case profile, settings, deletedRecipes
+    case person(UUID)
+    case mealsOf(UUID)
+
+    @ViewBuilder var screen: some View {
+        switch self {
+        case .profile: OwnProfileView()
+        case .settings: SettingsView()
+        case .deletedRecipes: DeletedRecipesView()
+        case .person(let id): ProfileView(personID: id)
+        case .mealsOf(let id): RecipeMealsView(recipeID: id)
+        }
+    }
+}
+
+struct RecipeRow: View {
+    var recipe: RecipeRecord
+    var meals: [MealRecord]
+    var transition: Namespace.ID?
+    /// Replaces "from Mamá, cooked 7 times", to show what a search matched.
+    var detail: String?
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let isLarge = typeSize.isAccessibilitySize
+        let size: CGFloat = isLarge ? 72 : 108
+        let hidden: CGFloat = isLarge ? 0 : 32
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(recipe.title.keepingSmallWords).type(.dishName).lineLimit(isLarge ? nil : 2)
+                Text(detail ?? summary).type(.supporting).foregroundStyle(Color.secondaryInk).lineLimit(
+                    isLarge ? nil : 2
+                )
+            }
+            .foregroundStyle(Color.ink)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            comal(size: size, hidden: hidden)
+        }
+        .frame(minHeight: 98)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func comal(size: CGFloat, hidden: CGFloat) -> some View {
+        let comal = Comal(meal: meals.first, title: recipe.title, diameter: size, hidden: hidden)
+            .padding(1.5)
+            .background(Color.ground, in: .circle)
+        Group {
+            if let transition { comal.matchedTransitionSource(id: recipe.id, in: transition) } else { comal }
+        }
+        // Taller than its row, so neighbours touch like pans on a rail.
+        .padding(.vertical, hidden == 0 ? 6 : -6)
+        .padding(.trailing, -(hidden + (hidden == 0 ? 0 : Space.margin)))
+    }
+
+    private var summary: String {
+        let cooked =
+            meals.isEmpty ? String(localized: "not cooked yet") : String(localized: "cooked \(meals.count) times")
+        let text = recipe.from.map { String(localized: "from \($0), \(cooked)") } ?? cooked
+        return recipe.from == nil ? text.prefix(1).localizedUppercase + text.dropFirst() : text
+    }
+}
+
+/// A recording that isn't a recipe yet. Sits at the top until it is.
+private struct MemoRow: View {
+    var memo: MemoRecord
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button {
+            model.talk = .memo(memo.id)
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "waveform").font(.title3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).type(.button)
+                    Text(detail).type(.supporting).foregroundStyle(Color.secondaryInk)
+                }
+                Spacer()
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+            }
+            .foregroundStyle(Color.ink)
+            .padding(14)
+            .background(Color.fill, in: .rect(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, 6)
+    }
+
+    private var title: String {
+        if let title = memo.draft?.content.title.nonEmptyTitle { return title }
+        return String(localized: "Recording, \(memo.duration.clock)")
+    }
+
+    private var detail: LocalizedStringKey {
+        switch (memo.stage, memo.problem) {
+        case (.drafted, _): "Ready to check"
+        case (_, .cannotWrite): "Needs you to continue"
+        case (_, .nothingHeard): "No recipe in that recording"
+        case (_, .waitingForSpeechModel): "Waiting for the language download"
+        default: "Writing the recipe"
+        }
+    }
+}
+
+extension String {
+    var nonEmptyTitle: String? { isEmpty ? nil : self }
+}
+
+private struct SignedOutNotice: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        StatusBox(
+            icon: "person.crop.circle.badge.exclamationmark",
+            title: "You’re signed out",
+            text: "Everything is still here. Sign in to keep it the same on your other devices."
+        ) {
+            Button("Sign in") { model.signIn = .init(reason: .friends) }
+                .buttonStyle(.secondaryFill)
+                .padding(.leading, -18)
+        }
+    }
+}
+
+/// The whole comal is the button.
+private struct FirstRunView: View {
+    var type: () -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Message(
+                    title: "Talk through a dish you know by heart",
+                    text:
+                        "Or ask someone who does, and put the phone between you. English or Spanish. Comalito writes the recipe."
+                ) {}
+                Button {
+                    model.talk = .new
+                } label: {
+                    ZStack {
+                        FlameRing(heat: .off, radius: 146, jets: 44).frame(width: 330, height: 330)
+                        Iron(diameter: 292)
+                        VStack(spacing: 12) {
+                            Image(systemName: "microphone").font(.system(size: 34))
+                            Text("Talk").type(.primaryButton)
+                        }
+                        .foregroundStyle(Color.onIron)
+                    }
+                    .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 14)
+                HStack(spacing: 10) {
+                    Button("Import memo", systemImage: "waveform") { model.isImporting = true }
+                    Button("Type", systemImage: "keyboard", action: type)
+                }
+                .buttonStyle(.secondaryFill)
+                .padding(.top, 14)
+            }
+            .padding(.horizontal, Space.margin)
+            .padding(.top, 12)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+struct DeletedRecipesView: View {
+    @Environment(AppModel.self) private var model
+    @Query(filter: #Predicate<RecipeRecord> { $0.deletedAt != nil }, sort: \RecipeRecord.title) private var recipes:
+        [RecipeRecord]
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                if recipes.isEmpty {
+                    Message(title: "Nothing here", text: "Recipes you delete stay here for 30 days.") {}
+                }
+                ForEach(recipes) { recipe in
+                    FormRow(title: "\(recipe.title)") {
+                        Button("Put back") { model.save { try model.library.restoreRecipe(recipe.id) } }.fontWeight(
+                            .semibold
+                        )
+                    }
+                }
+            }
+            .padding(Space.margin)
+        }
+        .background(Color.ground)
+        .navigationTitle("Deleted recipes")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

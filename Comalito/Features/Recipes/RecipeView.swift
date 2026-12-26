@@ -1,0 +1,324 @@
+import ComalitoKit
+import SwiftData
+import SwiftUI
+
+struct RecipeView: View {
+    var recipe: RecipeRecord
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Query private var meals: [MealRecord]
+    @State private var servings: Int?
+    @State private var changes: [DatedChange] = []
+    @State private var isNameHidden = false
+    @State private var sheet: Sheet?
+    @State private var isDeleting = false
+
+    enum Sheet: Identifiable {
+        case edit, visibility, meal, check(MemoRecord)
+
+        var id: String {
+            switch self {
+            case .edit: "edit"
+            case .visibility: "visibility"
+            case .meal: "meal"
+            case .check: "check"
+            }
+        }
+    }
+
+    init(recipe: RecipeRecord) {
+        self.recipe = recipe
+        let id: UUID? = recipe.id
+        _meals = Query(
+            filter: #Predicate { $0.recipeID == id && $0.deletedAt == nil },
+            sort: \MealRecord.cookedAt,
+            order: .reverse,
+            animation: .spring(duration: 0.4)
+        )
+    }
+
+    var body: some View {
+        let content = recipe.content
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                header(content)
+                VStack(alignment: .leading, spacing: 14) {
+                    if meals.isEmpty { Text("Not cooked yet").type(.supporting).foregroundStyle(Color.secondaryInk) }
+                    notices
+                }
+                RecipeBody(content: content, servings: $servings, changes: changes)
+                    .padding(.top, 10)
+                if !changes.isEmpty { changesSection }
+            }
+            .padding(.horizontal, Space.margin)
+            .padding(.bottom, 28)
+        }
+        .onScrollGeometryChange(for: Bool.self) {
+            $0.contentOffset.y + $0.contentInsets.top > 210
+        } action: { _, isPast in
+            isNameHidden = isPast
+        }
+        .safeAreaBar(edge: .bottom) {
+            Button("Start cooking") {
+                model.cooking = .init(recipeID: recipe.id, servings: servings)
+            }
+            .buttonStyle(.primary)
+            .disabled(content.steps.isEmpty && content.ingredients.isEmpty)
+            .padding(.horizontal, Space.margin)
+            .padding(.bottom, 4)
+        }
+        .background(Color.ground)
+        .navigationTitle(isNameHidden ? recipe.title : "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { toolbar }
+        .toolbarVisibility(.hidden, for: .tabBar)
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .edit: NavigationStack { RecipeEditor(recipe: recipe) }
+            case .visibility: VisibilityView(recipe: recipe, meals: meals)
+            case .meal: MealEditor(meal: nil, recipe: recipe)
+            case .check(let memo): NavigationStack { DraftView(memo: memo) }
+            }
+        }
+        .confirmationDialog("Delete \(recipe.title)?", isPresented: $isDeleting, titleVisibility: .visible) {
+            Button("Delete recipe", role: .destructive) {
+                if model.save({ try model.library.deleteRecipe(recipe.id) }) { dismiss() }
+            }
+        } message: {
+            Text("You can put it back for 30 days. The meals you cooked stay.")
+        }
+        .task(id: recipe.versionID) { changes = model.library.changes(in: recipe) }
+        .task { try? model.library.markOpened(recipe.id) }
+    }
+
+    // MARK: - Header
+
+    @ViewBuilder private func header(_ content: RecipeContent) -> some View {
+        let name = Text(content.title.keepingSmallWords)
+            .type(.recipeName)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(Color.ink)
+            .accessibilityAddTraits(.isHeader)
+        if meals.isEmpty || typeSize.isAccessibilitySize {
+            name.padding(.top, 8)
+            if !meals.isEmpty { cookedLink.padding(.vertical, 6) }
+        } else {
+            ZStack(alignment: .bottomLeading) {
+                ComalPile(meals: meals, recipeID: recipe.id)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, -(30 + Space.margin))
+                cookedLink.frame(maxWidth: 120, alignment: .leading).padding(.bottom, 10)
+            }
+            // The pile rises behind the glass buttons.
+            .padding(.top, -44)
+            name.padding(.top, 8)
+        }
+        if let memo {
+            HearButton(text: hearText, time: memo.duration, url: model.library.memoURL(memo.id)).padding(.vertical, 8)
+        } else if let source = recipe.forkedName {
+            Text("Yours, from \(source)").type(.supporting).foregroundStyle(Color.secondaryInk).padding(.vertical, 6)
+        } else if let from = content.from {
+            Text("from \(from)").type(.supporting).foregroundStyle(Color.secondaryInk).padding(.vertical, 6)
+        }
+    }
+
+    private var memo: MemoRecord? { recipe.memoID.flatMap { model.library.memo($0) } }
+
+    private var hearText: String {
+        recipe.from.map { String(localized: "Hear \($0) tell it,") } ?? String(localized: "Hear it told,")
+    }
+
+    private var cookedLink: some View {
+        NavigationLink(value: Destination.mealsOf(recipe.id)) {
+            HStack(alignment: .lastTextBaseline, spacing: 6) {
+                Text("Cooked \(meals.count) times").type(.button).multilineTextAlignment(.leading)
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+            }
+            .foregroundStyle(Color.ink)
+            .frame(minHeight: 44)
+        }
+    }
+
+    // MARK: - Notices
+
+    @ViewBuilder private var notices: some View {
+        if recipe.isReadOnly {
+            StatusBox(
+                icon: "arrow.down.circle",
+                title: "Update Comalito to edit this",
+                text: "It was saved by a newer version of the app."
+            )
+        }
+        if let id = recipe.conflictVersionID, let mine = model.library.version(id) {
+            StatusBox(
+                icon: "arrow.triangle.branch",
+                title: "Changed on two devices",
+                text: "This is the one that was saved first. The other is kept."
+            ) {
+                HStack {
+                    Button("Use the other") {
+                        model.save { try model.library.saveRecipe(recipe.id, mine.content, reason: mine.reason) }
+                    }
+                    Button("Keep this") { model.save { try model.library.dismissConflict(recipe.id) } }
+                }
+                .buttonStyle(.secondaryFill)
+                .padding(.top, 8)
+            }
+        }
+        if let memo, let count = memo.draft?.flags.count, count > 0 {
+            StatusBox(icon: "text.badge.checkmark", title: "\(count) lines to check", text: "From the recording.") {
+                Button("Check") { sheet = .check(memo) }.buttonStyle(.secondaryFill).padding(.top, 8)
+            }
+        }
+        PublicationBox(recipe: recipe, edit: { sheet = .edit }, publish: { sheet = .visibility })
+    }
+
+    private var changesSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SectionTitle(recipe.forkedName == nil ? "Changes" : "What you changed").padding(.top, 28)
+            ForEach(changes) { change in
+                ChangeRow(
+                    name: change.change.name,
+                    old: change.change.old,
+                    new: change.change.new,
+                    isStep: change.change.isStep,
+                    detail: change.summary
+                )
+            }
+        }
+    }
+
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if case .isPublic = recipe.publication {
+                ShareLink(item: PublicRecipe.link(recipe.id, from: model.session.api.baseURL))
+            } else {
+                ShareLink(item: recipe.content.plainText(title: recipe.title))
+            }
+            Menu("More", systemImage: "ellipsis") {
+                Button("Edit", systemImage: "pencil") { sheet = .edit }.disabled(recipe.isReadOnly)
+                Button("Add a meal", systemImage: "plus") { sheet = .meal }
+                Button("Who can see this", systemImage: "eye") { sheet = .visibility }
+                Divider()
+                Button("Delete", systemImage: "trash", role: .destructive) { isDeleting = true }
+            }
+        }
+    }
+}
+
+/// Servings, ingredients, steps and notes. Shared by your recipes and other people's.
+struct RecipeBody: View {
+    var content: RecipeContent
+    @Binding var servings: Int?
+    var changes: [DatedChange] = []
+
+    var body: some View {
+        let factor = Double(servings ?? content.servings ?? 1) / Double(content.servings ?? 1)
+        VStack(alignment: .leading, spacing: 0) {
+            if let original = content.servings {
+                ServingsStepper(servings: Binding(get: { servings ?? original }, set: { servings = $0 }))
+                    .padding(.bottom, 8)
+            }
+            ForEach(content.ingredients) { line in
+                // Marks compare written amounts, so they are left out while the amounts are scaled.
+                let change = factor == 1 ? changes.first { $0.change.id == line.id && $0.change.new != nil } : nil
+                AmountRow(
+                    amount: Amount.display(line.amount, scaledBy: factor),
+                    name: line.name,
+                    note: change?.note,
+                    isChanged: change?.change.old != nil
+                )
+            }
+            if !content.steps.isEmpty {
+                SectionTitle("Steps").padding(.top, 24).padding(.bottom, 10)
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(Array(content.steps.enumerated()), id: \.element.id) { index, step in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text("\(index + 1)").type(.amount).frame(minWidth: 26, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(step.text).type(.body)
+                                if let minutes = step.minutes {
+                                    Text(minutes.durationText).type(.supporting).foregroundStyle(Color.secondaryInk)
+                                }
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            if !content.notes.isEmpty {
+                SectionTitle("Notes").padding(.top, 28).padding(.bottom, 8)
+                Text(content.notes).type(.body)
+            }
+        }
+        .foregroundStyle(Color.ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct ServingsStepper: View {
+    @Binding var servings: Int
+
+    var body: some View {
+        HStack {
+            Text("Serves \(servings)").type(.button).contentTransition(.numericText())
+            Spacer()
+            HStack(spacing: 0) {
+                button("minus") { servings -= 1 }.disabled(servings <= 1)
+                button("plus") { servings += 1 }.disabled(servings >= 99)
+            }
+            .background(Color.fill, in: .capsule)
+        }
+        .foregroundStyle(Color.ink)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Serves \(servings)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: servings = min(99, servings + 1)
+            case .decrement: servings = max(1, servings - 1)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func button(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).frame(width: 50, height: 44).contentShape(.rect) }
+    }
+}
+
+extension DatedChange {
+    /// "Mamá said more, 3 May"
+    var summary: String {
+        let day = date.formatted(.dateTime.day().month(.wide))
+        return reason.map { "\($0), \(day)" } ?? day
+    }
+
+    /// "Was 4. Mamá said more, 3 May"
+    var note: String? {
+        guard let old = change.old else { return nil }
+        return String(localized: "Was \(old). \(summary)")
+    }
+}
+
+extension Int {
+    /// Minutes as "20 min" or "1 hr, 30 min".
+    var durationText: String {
+        Duration.seconds(self * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+    }
+}
+
+extension RecipeContent {
+    /// For sharing a recipe that isn't public: just the words.
+    func plainText(title: String) -> String {
+        let lines = ingredients.map {
+            [Amount.display($0.amount), $0.name].filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        let numbered = steps.enumerated().map { "\($0 + 1). \($1.text)" }
+        return ([title, ""] + lines + [""] + numbered + (notes.isEmpty ? [] : ["", notes])).joined(separator: "\n")
+    }
+}
