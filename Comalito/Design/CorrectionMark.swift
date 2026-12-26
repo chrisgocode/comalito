@@ -95,14 +95,23 @@ struct ChangeRow: View {
                     detailLine
                 }
                 .type(.body)
+            } else if size > 40 {
+                // The name goes beside the mark if it fits, and under it if not.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.gap) {
+                        mark; label.lineLimit(1).fixedSize()
+                    }
+                    HStack(alignment: .center, spacing: Space.gap) {
+                        mark; label.frame(minWidth: 110, alignment: .leading)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        mark; label
+                    }
+                }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: Space.gap) {
-                    CorrectionMark(old: old, new: new, size: size)
-                        .frame(minWidth: Space.amountColumn, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(nameAndState).type(.body)
-                        detailLine
-                    }
+                    mark.frame(minWidth: Space.amountColumn, alignment: .leading).fixedSize()
+                    label
                 }
             }
         }
@@ -110,6 +119,15 @@ struct ChangeRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
+    }
+
+    private var mark: some View { CorrectionMark(old: old, new: new, size: size) }
+
+    private var label: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(nameAndState).type(size > 40 ? .dishName : .body)
+            detailLine
+        }
     }
 
     @ViewBuilder private var detailLine: some View {

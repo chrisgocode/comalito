@@ -141,11 +141,11 @@ struct ProfileEditor: View {
                 Text("How should people know you?").type(.screenTitle).accessibilityAddTraits(.isHeader)
                 Text("Anyone can find you by these. They show on the recipes you make public.")
                     .type(.body).foregroundStyle(Color.secondaryInk)
-                field("Name") { TextField("Name", text: $name).textContentType(.name) }
+                field("Name") { TextField("Name", text: $name, prompt: .hint("Name")).textContentType(.name) }
                 field("Handle") {
                     HStack(spacing: 1) {
                         Text(verbatim: "@").foregroundStyle(Color.secondaryInk)
-                        TextField("handle", text: $handle)
+                        TextField("handle", text: $handle, prompt: .hint("handle"))
                             .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
                     }
                 }

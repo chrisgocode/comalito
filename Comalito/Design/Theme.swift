@@ -40,9 +40,15 @@ extension Color {
     static let enamelWell = Color(light: 0xC3CBC8, dark: 0xC3CBC8)
     static let onEnamel = Color(light: 0x151817, dark: 0x151817)
 
-    private init(light: UInt32, dark: UInt32, highContrastLight: UInt32? = nil, highContrastDark: UInt32? = nil) {
+    /// The system may ask for a colour on any thread, so none of this belongs to the main actor.
+    private nonisolated init(
+        light: UInt32,
+        dark: UInt32,
+        highContrastLight: UInt32? = nil,
+        highContrastDark: UInt32? = nil
+    ) {
         self.init(
-            uiColor: UIColor { traits in
+            uiColor: UIColor { @Sendable traits in
                 let isDark = traits.userInterfaceStyle == .dark
                 let isHigh = traits.accessibilityContrast == .high
                 let value =
@@ -65,24 +71,43 @@ struct TypeRole {
     var weight = Font.Weight.regular
     var width = Font.Width.standard
     var tracking: CGFloat = 0
-    var spacing: CGFloat = 0
+    /// Line height as a share of the size. The large sizes sit tighter than the system does.
+    var lineHeight: CGFloat?
 
-    private static func expanded(_ size: CGFloat, _ style: Font.TextStyle, tracking: CGFloat = 0, spacing: CGFloat = 0)
-        -> TypeRole
-    {
-        TypeRole(size: size, style: style, weight: .semibold, width: .expanded, tracking: tracking, spacing: spacing)
+    private static func expanded(
+        _ size: CGFloat,
+        _ style: Font.TextStyle,
+        tracking: CGFloat = 0,
+        lineHeight: CGFloat? = nil
+    ) -> TypeRole {
+        TypeRole(
+            size: size,
+            style: style,
+            weight: .semibold,
+            width: .expanded,
+            tracking: tracking,
+            lineHeight: lineHeight
+        )
     }
 
     static let mealDate = expanded(58, .largeTitle)
     static let timer = expanded(56, .largeTitle)
     static let recordingTime = expanded(54, .largeTitle)
-    static let recipeName = expanded(46, .largeTitle, tracking: -1.6, spacing: -5)
-    static let cookStep = TypeRole(size: 44, style: .largeTitle, weight: .semibold, tracking: -1, spacing: -3)
-    static let profileName = expanded(36, .largeTitle)
-    static let screenTitle = expanded(31, .largeTitle)
+    static let recipeName = expanded(46, .largeTitle, tracking: -1.6, lineHeight: 1.04)
+    static let cookStep = TypeRole(size: 44, style: .largeTitle, weight: .semibold, tracking: -1, lineHeight: 1.09)
+    static let longCookStep = TypeRole(
+        size: 35,
+        style: .largeTitle,
+        weight: .semibold,
+        tracking: -0.7,
+        lineHeight: 1.12
+    )
+    static let veryLongCookStep = TypeRole(size: 28, style: .title, weight: .semibold, tracking: -0.4, lineHeight: 1.16)
+    static let profileName = expanded(36, .largeTitle, lineHeight: 1.12)
+    static let screenTitle = expanded(31, .largeTitle, lineHeight: 1.16)
     static let cookIngredient = TypeRole(size: 27, style: .title)
     static let cookAmount = expanded(24, .title)
-    static let transcript = TypeRole(size: 25, style: .title2, spacing: 3)
+    static let transcript = TypeRole(size: 25, style: .title2, lineHeight: 1.32)
     static let draftName = expanded(24, .title2)
     static let dishName = expanded(20, .title3)
     static let section = TypeRole(size: 21, style: .title3, weight: .semibold)
@@ -109,11 +134,22 @@ private struct TypeModifier: ViewModifier {
         _size = ScaledMetric(wrappedValue: role.size, relativeTo: role.style)
     }
 
-    func body(content: Content) -> some View {
-        content
-            .font(.system(size: size, weight: role.weight).width(role.width))
-            .tracking(role.tracking)
-            .lineSpacing(role.spacing)
+    @ViewBuilder func body(content: Content) -> some View {
+        let text = content.font(.system(size: size, weight: role.weight).width(role.width)).tracking(role.tracking)
+        if let lineHeight = role.lineHeight {
+            text.lineHeight(.multiple(factor: lineHeight)).textRenderer(Unclipped())
+        } else {
+            text
+        }
+    }
+}
+
+/// Lines set tighter than the font's own height would lose the tails of p, g and y.
+private nonisolated struct Unclipped: TextRenderer {
+    var displayPadding: EdgeInsets { EdgeInsets(top: 12, leading: 4, bottom: 16, trailing: 4) }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout { context.draw(line) }
     }
 }
 
@@ -124,8 +160,16 @@ enum Space {
 }
 
 extension String {
+    /// Keeps a number with what it counts: "20 minutes".
+    var keepingAmounts: String { replacing(#/(\d)\s/#) { "\($0.1)\u{00A0}" } }
+
     /// Keeps small Spanish words with the word after them: "Salsa verde / de molcajete".
     var keepingSmallWords: String {
         replacing(#/\b(de|del|con|la|las|los|el|y|a|al)\s/#.ignoresCase()) { "\($0.1)\u{00A0}" }
     }
+}
+
+extension Text {
+    /// A field's example text. The system's own is too faint to read in a kitchen.
+    static func hint(_ text: LocalizedStringKey) -> Text { Text(text).foregroundStyle(Color.secondaryInk) }
 }

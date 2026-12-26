@@ -62,7 +62,7 @@ struct MealEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).fontWeight(.semibold).disabled(isReadingPhoto || !hasSubject)
+                    SaveButton(action: save).disabled(isReadingPhoto || !hasSubject)
                 }
             }
         }
@@ -160,7 +160,9 @@ struct MealEditor: View {
         }
         if recipe == nil {
             FormRow(title: "What was it?") {
-                TextField("Pizza night", text: $entry.title).multilineTextAlignment(.trailing).tint(Color.live)
+                TextField("Pizza night", text: $entry.title, prompt: .hint("Pizza night")).multilineTextAlignment(
+                    .trailing
+                ).tint(Color.live)
             }
         }
     }
@@ -168,7 +170,8 @@ struct MealEditor: View {
     private var noteField: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Note").type(.supporting).foregroundStyle(Color.secondaryInk)
-            TextField("How did it turn out?", text: $entry.note, axis: .vertical).type(.body).tint(Color.live)
+            TextField("How did it turn out?", text: $entry.note, prompt: .hint("How did it turn out?"), axis: .vertical)
+                .type(.body).tint(Color.live)
             Rectangle().fill(Color.line).frame(height: 0.5).padding(.top, 8)
         }
         .padding(.top, 12)
@@ -200,8 +203,12 @@ struct MealEditor: View {
                 }
                 FormRow(title: "Amount") {
                     HStack(spacing: 10) {
-                        TextField("Amount", text: Binding(get: { next.amount }, set: { nextTime?.amount = $0 }))
-                            .multilineTextAlignment(.trailing).tint(Color.live)
+                        TextField(
+                            "Amount",
+                            text: Binding(get: { next.amount }, set: { nextTime?.amount = $0 }),
+                            prompt: .hint("Amount")
+                        )
+                        .multilineTextAlignment(.trailing).tint(Color.live)
                         if let amount = Amount(next.amount) {
                             HStack(spacing: 0) {
                                 Button("Less", systemImage: "minus") {
@@ -217,8 +224,12 @@ struct MealEditor: View {
                     }
                 }
                 FormRow(title: "Why") {
-                    TextField("Too heavy", text: Binding(get: { next.why }, set: { nextTime?.why = $0 }))
-                        .multilineTextAlignment(.trailing).tint(Color.live)
+                    TextField(
+                        "Too heavy",
+                        text: Binding(get: { next.why }, set: { nextTime?.why = $0 }),
+                        prompt: .hint("Too heavy")
+                    )
+                    .multilineTextAlignment(.trailing).tint(Color.live)
                 }
                 Text("Save adds the meal and changes the recipe.")
                     .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 10)

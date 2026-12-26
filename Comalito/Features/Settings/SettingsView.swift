@@ -34,7 +34,11 @@ struct SettingsView: View {
                     } label: {
                         LinkRow(title: "Blocked people")
                     }.buttonStyle(.plain)
-                    row("Sign out") { isSigningOut = true }
+                    Button {
+                        isSigningOut = true
+                    } label: {
+                        LinkRow(title: "Sign out", icon: nil)
+                    }.buttonStyle(.plain)
                 }
                 SectionTitle("Your data").padding(.top, 28)
                 Button(action: makeExport) {
@@ -46,12 +50,15 @@ struct SettingsView: View {
                 } label: {
                     LinkRow(title: "Recordings", value: recordingsSize)
                 }.buttonStyle(.plain)
-                FormRow(title: "Send words to the server") {
-                    Menu(alwaysSends ? "Always" : "Ask each time") {
-                        Button("Ask each time") { alwaysSends = false }
-                        Button("Always") { alwaysSends = true }
-                    }
-                    .foregroundStyle(Color.ink)
+                Menu {
+                    Button("Ask each time") { alwaysSends = false }
+                    Button("Always") { alwaysSends = true }
+                } label: {
+                    LinkRow(
+                        title: "Send words to the server",
+                        value: alwaysSends ? String(localized: "Always") : String(localized: "Ask each time"),
+                        icon: "chevron.up.chevron.down"
+                    )
                 }
                 Text("Only used if this iPhone can’t write a recipe by itself. Recordings are never sent.")
                     .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 8)
@@ -102,7 +109,8 @@ struct SettingsView: View {
     }
 
     private var recordingsSize: String {
-        memos.reduce(0) { $0 + model.library.memoSize($1.id) }.formatted(.byteCount(style: .file))
+        let size = memos.reduce(0) { $0 + model.library.memoSize($1.id) }
+        return size == 0 ? String(localized: "None") : size.formatted(.byteCount(style: .file))
     }
 
     private func makeExport() {

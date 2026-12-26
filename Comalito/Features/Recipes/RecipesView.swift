@@ -36,6 +36,7 @@ struct RecipesView: View {
                     list(cooked)
                 }
             }
+            .talkBar()
             .background(Color.ground)
             .navigationTitle("Recipes")
             .toolbarTitleDisplayMode(.inlineLarge)
@@ -156,7 +157,7 @@ struct RecipeRow: View {
 
     private var summary: String {
         let cooked =
-            meals.isEmpty ? String(localized: "not cooked yet") : String(localized: "cooked \(meals.count) times")
+            meals.isEmpty ? String(localized: "not cooked yet") : String(localized: "cooked \(meals.count.times)")
         let text = recipe.from.map { String(localized: "from \($0), \(cooked)") } ?? cooked
         return recipe.from == nil ? text.prefix(1).localizedUppercase + text.dropFirst() : text
     }

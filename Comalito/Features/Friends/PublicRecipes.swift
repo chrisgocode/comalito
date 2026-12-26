@@ -101,7 +101,7 @@ struct PublicRecipeRow: View {
     }
 
     private var ingredients: String {
-        let names = recipe.content.ingredients.prefix(5).map {
+        let names = recipe.content.ingredients.prefix(4).map {
             $0.name.split(separator: ",").first.map(String.init) ?? $0.name
         }
         let list = names.joined(separator: ", ")

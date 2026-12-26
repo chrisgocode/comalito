@@ -62,8 +62,8 @@
                     let task = Task {
                         let whole = await Sample.draft
                         let lines = whole.content.ingredients.count
-                        // `COMALITO_CANNOT_WRITE` shows what happens without Apple Intelligence.
-                        if ProcessInfo.processInfo.environment["COMALITO_CANNOT_WRITE"] != nil {
+                        // Launching with `-cannotWrite YES` shows what happens without Apple Intelligence.
+                        if UserDefaults.standard.bool(forKey: "cannotWrite") {
                             return continuation.finish(throwing: CocoaError(.featureUnsupported))
                         }
                         for count in 0...(lines + whole.content.steps.count) {
@@ -113,7 +113,7 @@
             }
         }
 
-        func isAllowed() async -> Bool { ProcessInfo.processInfo.environment["COMALITO_NO_MICROPHONE"] == nil }
+        func isAllowed() async -> Bool { !UserDefaults.standard.bool(forKey: "noMicrophone") }
 
         func prepare() throws -> AVAudioFormat {
             guard let format else { throw CocoaError(.featureUnsupported) }
@@ -135,8 +135,8 @@
                         sink.append(buffer)
                     }
                     try? await Task.sleep(for: .milliseconds(100))
-                    // Set this to see a call stop the recording.
-                    if ProcessInfo.processInfo.environment["COMALITO_CALL"] != nil, Int.random(in: 0..<60) == 0 {
+                    // Launching with `-call YES` shows a call stopping the recording.
+                    if UserDefaults.standard.bool(forKey: "call"), Int.random(in: 0..<60) == 0 {
                         interrupted.yield()
                     }
                 }
@@ -154,14 +154,14 @@
         }
     }
 
-    /// Fills an empty library when launched with `COMALITO_DEMO`. `COMALITO_DEMO_PHOTOS` is a folder of `.jpg` files on this Mac.
+    /// Fills an empty library when launched with `-demo YES`. `-demoPhotos <folder>` takes 1.jpg, 2.jpg and 3.jpg from this Mac.
     enum Demo {
         static func prepare(_ model: AppModel) {
-            let environment = ProcessInfo.processInfo.environment
-            guard environment["COMALITO_DEMO"] != nil else { return }
+            guard UserDefaults.standard.bool(forKey: "demo") else { return }
+            let photos = UserDefaults.standard.string(forKey: "demoPhotos").map { URL(filePath: $0) }
             Task {
                 do {
-                    try await fill(model.library, photos: environment["COMALITO_DEMO_PHOTOS"].map { URL(filePath: $0) })
+                    try await fill(model.library, photos: photos)
                 } catch {
                     model.problem = "The demo recipes couldn’t be made."
                 }
@@ -206,10 +206,10 @@
 
         private static let meals: [String: ([Int], String?, String)] = [
             "Arroz con pollo": ([6, 24, 41, 77, 120, 160, 201], nil, "Everyone had seconds."),
-            "Sopa de calabaza": ([3, 70], "PHOTO1", "Roasted the squash first. Much sweeter."),
-            "Chili con frijoles": ([7, 52], "PHOTO2", ""),
+            "Sopa de calabaza": ([3, 70], "1.jpg", "Roasted the squash first. Much sweeter."),
+            "Chili con frijoles": ([7, 52], "2.jpg", ""),
             "Salsa verde de molcajete": ([2, 9, 16, 30, 37, 44, 58, 66, 80, 95, 101, 130], nil, ""),
-            "Tacos de papa": ([12], "PHOTO3", ""),
+            "Tacos de papa": ([12], "3.jpg", ""),
             "Frijoles de la olla": ([13, 27, 48, 90], nil, ""),
         ]
 

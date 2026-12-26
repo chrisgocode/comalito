@@ -35,7 +35,7 @@ struct PublicRecipeView: View {
                             .padding(.trailing, -(30 + Space.margin))
                         authorLink.frame(maxWidth: 120, alignment: .leading).padding(.bottom, 10)
                     }
-                    .padding(.top, -44)
+                    .padding(.top, -30)
                 } else {
                     authorLink
                 }

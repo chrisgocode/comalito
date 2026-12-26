@@ -215,6 +215,7 @@ extension RecipeRecord.Publication {
 struct LinkRow: View {
     var title: LocalizedStringKey
     var value = ""
+    var icon: String? = "chevron.forward"
 
     var body: some View {
         VStack(spacing: 0) {
@@ -222,7 +223,7 @@ struct LinkRow: View {
                 Text(title).type(.body)
                 Spacer(minLength: 12)
                 Text(value).type(.body).foregroundStyle(Color.secondaryInk).lineLimit(1)
-                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                if let icon { Image(systemName: icon).font(.footnote.weight(.semibold)) }
             }
             .frame(minHeight: 48)
             Rectangle().fill(Color.line).frame(height: 0.5)

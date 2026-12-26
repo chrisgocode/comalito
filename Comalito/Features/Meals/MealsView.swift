@@ -22,6 +22,7 @@ struct MealsView: View {
                     empty
                 }
             }
+            .talkBar()
             .background(Color.ground)
             .navigationTitle("Meals")
             .toolbarTitleDisplayMode(.inlineLarge)
@@ -179,7 +180,7 @@ struct RecipeMealsView: View {
     var body: some View {
         ScrollView { MealGrid(meals: meals).padding(.horizontal, Space.margin) }
             .background(Color.ground)
-            .navigationTitle("Cooked \(meals.count) times")
+            .navigationTitle("Cooked \(meals.count.times)")
             .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -65,6 +65,20 @@ extension ButtonStyle where Self == IronButtonStyle {
     static var ironMain: Self { IronButtonStyle(isMain: true) }
 }
 
+/// Save in a toolbar, solid so it stands out from Close.
+struct SaveButton: View {
+    var action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            Text("Save").fontWeight(.semibold).foregroundStyle(isEnabled ? Color.onAction : Color.secondaryInk)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(Color.action)
+    }
+}
+
 /// A row in a list of choices, chosen one filled and ticked.
 struct ChoiceRow: View {
     var title: LocalizedStringKey

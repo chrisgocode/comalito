@@ -31,6 +31,7 @@ struct SearchView: View {
                 .padding(.horizontal, Space.margin)
                 .padding(.vertical, 8)
             }
+            .talkBar()
             .background(Color.ground)
             .navigationTitle("Search")
             .toolbarTitleDisplayMode(.inlineLarge)

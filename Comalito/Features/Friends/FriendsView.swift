@@ -32,6 +32,7 @@ struct FriendsView: View {
                 .padding(.vertical, 8)
             }
             .scrollClipDisabled()
+            .talkBar()
             .background(Color.ground)
             .refreshable { await load() }
             .navigationTitle("Friends")

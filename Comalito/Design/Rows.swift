@@ -93,7 +93,7 @@ struct FormRow<Value: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            HStack(spacing: 12) {
                 Text(title).type(.body).foregroundStyle(Color.secondaryInk)
                 Spacer(minLength: 8)
                 value.type(.body)

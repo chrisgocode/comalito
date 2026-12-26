@@ -37,7 +37,7 @@ struct CookView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if let current {
-                    Text(current.text).type(.cookStep).minimumScaleFactor(0.6)
+                    Text(current.text.keepingAmounts).type(stepSize(current.text))
                     ingredients(StepReader.ingredients(for: current, in: content), content)
                     if let minutes = current.minutes {
                         dial(recipe, minutes: minutes, timer: timer).padding(.top, 18)
@@ -65,6 +65,11 @@ struct CookView: View {
         }
         .sheet(isPresented: $isShowingAll) { AllStepsView(content: content, servings: cooking.servings, step: $step) }
         .sheet(isPresented: $isAddingMeal, onDismiss: { dismiss() }) { MealEditor(meal: nil, recipe: recipe) }
+    }
+
+    /// Long steps are set smaller, so the timer still fits below them.
+    private func stepSize(_ text: String) -> TypeRole {
+        text.count <= 75 ? .cookStep : text.count <= 140 ? .longCookStep : .veryLongCookStep
     }
 
     private func ingredients(_ lines: [Ingredient], _ content: RecipeContent) -> some View {
@@ -102,7 +107,10 @@ struct CookView: View {
 
     @ViewBuilder private func dialButton(_ timer: CookTimer?, start: @escaping () -> Void) -> some View {
         if let timer, timer.isPaused {
-            Button("Go on", systemImage: "play.fill") { timers.resume(timer) }
+            HStack(spacing: 6) {
+                Button("Stop", systemImage: "xmark") { timers.stop(timer) }.labelStyle(.iconOnly)
+                Button("Go on", systemImage: "play.fill") { timers.resume(timer) }
+            }
         } else if let timer {
             Button("Pause", systemImage: "pause.fill") { timers.pause(timer) }
         } else {

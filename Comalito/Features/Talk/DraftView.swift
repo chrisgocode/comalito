@@ -79,14 +79,19 @@ struct DraftView: View {
     private var draft: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                TextField("Name of the dish", text: $content.title, axis: .vertical).type(.draftName).tint(Color.live)
+                TextField("Name of the dish", text: $content.title, prompt: .hint("Name of the dish"), axis: .vertical)
+                    .type(.draftName).tint(Color.live)
                 Text(
-                    open.isEmpty ? "Tap any line to edit it." : "\(open.count) lines to check. Tap any line to edit it."
+                    open.isEmpty ? "Tap any line to edit it." : "\(open.count.lines) to check. Tap any line to edit it."
                 )
                 .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 2)
                 FormRow(title: "From") {
-                    TextField("Who told you?", text: Binding(get: { content.from ?? "" }, set: { content.from = $0 }))
-                        .multilineTextAlignment(.trailing).tint(Color.live)
+                    TextField(
+                        "Who told you?",
+                        text: Binding(get: { content.from ?? "" }, set: { content.from = $0 }),
+                        prompt: .hint("Who told you?")
+                    )
+                    .multilineTextAlignment(.trailing).tint(Color.live)
                 }
                 FormRow(title: "Serves") { ServingsMenu(servings: $content.servings) }
                 VStack(alignment: .leading, spacing: 0) {
@@ -125,6 +130,7 @@ struct DraftView: View {
                             }
                         }
                         .multilineTextAlignment(.leading)
+                        .padding(.vertical, 7)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(.rect)
                     }
@@ -285,7 +291,8 @@ struct LineEditor: View {
         _content = content
         switch line {
         case .ingredient(let line):
-            _amount = State(initialValue: line.amount)
+            // "Some" is what was missing, so there is nothing worth keeping in the field.
+            _amount = State(initialValue: ["some", "algo"].contains(line.amount) ? "" : line.amount)
             _text = State(initialValue: line.name)
         case .step(let step): _text = State(initialValue: step.text)
         }

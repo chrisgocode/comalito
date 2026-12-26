@@ -4,9 +4,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
-    @Environment(CookTimers.self) private var timers
     @Environment(\.scenePhase) private var scenePhase
-    @Query(filter: #Predicate<RecipeRecord> { $0.deletedAt == nil }) private var recipes: [RecipeRecord]
 
     var body: some View {
         @Bindable var model = model
@@ -16,8 +14,6 @@ struct RootView: View {
             Tab("Friends", systemImage: "person.2", value: .friends) { FriendsView() }
             Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) { SearchView() }
         }
-        // On first run the whole comal is the Talk button.
-        .modifier(Accessory(isShown: !recipes.isEmpty || timers.next != nil))
         .tint(Color.ink)
         .fullScreenCover(item: $model.talk) { talk in TalkFlow(start: talk) }
         .fullScreenCover(item: $model.cooking) { CookView(cooking: $0) }
@@ -40,55 +36,55 @@ struct RootView: View {
     }
 }
 
-private struct Accessory: ViewModifier {
-    var isShown: Bool
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: isShown) { BottomAccessory() }
-        } else if isShown {
-            // iOS 26.0 can't hide it in place, so the tabs are built again once, after the first recipe.
-            content.tabViewBottomAccessory { BottomAccessory() }
-        } else {
-            content
-        }
-    }
+extension View {
+    /// Talk, above the tabs. Belongs to the first screen of each tab, so it leaves with the tab bar.
+    func talkBar() -> some View { safeAreaBar(edge: .bottom) { TalkBar() } }
 }
 
 /// One action on every tab: Talk. A running timer takes its place.
-private struct BottomAccessory: View {
+private struct TalkBar: View {
     @Environment(AppModel.self) private var model
     @Environment(CookTimers.self) private var timers
+    @Query(filter: #Predicate<RecipeRecord> { $0.deletedAt == nil }) private var recipes: [RecipeRecord]
 
     var body: some View {
-        if let timer = timers.next {
-            Button {
-                model.cooking = .init(recipeID: timer.recipeID, step: timer.step)
-            } label: {
-                HStack {
-                    Text("\(timer.title), step \(timer.step + 1)").type(.supporting).lineLimit(1)
-                    Spacer()
-                    TimerText(timer: timer).type(.amount).foregroundStyle(Color.live)
-                }
-                .foregroundStyle(Color.ink)
-                .padding(.horizontal, 18)
-                .frame(maxHeight: .infinity)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-        } else {
-            Button {
-                model.talk = .new
-            } label: {
-                Label("Talk", systemImage: "microphone")
-                    .type(.button)
-                    .foregroundStyle(Color.onAction)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.action, in: .capsule)
+        Group {
+            if let timer = timers.next {
+                Button {
+                    model.cooking = .init(recipeID: timer.recipeID, step: timer.step)
+                } label: {
+                    HStack {
+                        Text("\(timer.title), step \(timer.step + 1)").type(.supporting).lineLimit(1)
+                        Spacer()
+                        TimerText(timer: timer).type(.amount).foregroundStyle(Color.live)
+                    }
+                    .foregroundStyle(Color.ink)
+                    .padding(.horizontal, 20)
+                    .frame(minHeight: 50)
                     .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .capsule)
+            } else if !recipes.isEmpty {
+                // On first run the whole comal is the Talk button.
+                Button {
+                    model.talk = .new
+                } label: {
+                    Label("Talk", systemImage: "microphone").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(TalkButtonStyle())
             }
-            .buttonStyle(.plain)
-            .padding(4)
         }
+        .padding(.horizontal, 21)
+        .padding(.bottom, 8)
+    }
+}
+
+private struct TalkButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.type(.primaryButton).foregroundStyle(Color.onAction)
+            .frame(minHeight: 50)
+            .background(Color.action, in: .capsule)
+            .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }

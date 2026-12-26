@@ -113,7 +113,7 @@ struct RecipeView: View {
                 cookedLink.frame(maxWidth: 120, alignment: .leading).padding(.bottom, 10)
             }
             // The pile rises behind the glass buttons.
-            .padding(.top, -44)
+            .padding(.top, -30)
             name.padding(.top, 8)
         }
         if let memo {
@@ -134,7 +134,7 @@ struct RecipeView: View {
     private var cookedLink: some View {
         NavigationLink(value: Destination.mealsOf(recipe.id)) {
             HStack(alignment: .lastTextBaseline, spacing: 6) {
-                Text("Cooked \(meals.count) times").type(.button).multilineTextAlignment(.leading)
+                Text("Cooked \(meals.count.times)").type(.button).multilineTextAlignment(.leading)
                 Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
             }
             .foregroundStyle(Color.ink)
@@ -169,7 +169,7 @@ struct RecipeView: View {
             }
         }
         if let memo, let count = memo.draft?.flags.count, count > 0 {
-            StatusBox(icon: "text.badge.checkmark", title: "\(count) lines to check", text: "From the recording.") {
+            StatusBox(icon: "text.badge.checkmark", title: "\(count.lines) to check", text: "From the recording.") {
                 Button("Check") { sheet = .check(memo) }.buttonStyle(.secondaryFill).padding(.top, 8)
             }
         }
@@ -306,6 +306,12 @@ extension DatedChange {
 }
 
 extension Int {
+    /// "1 time" or "7 times".
+    var times: String { self == 1 ? String(localized: "1 time") : String(localized: "\(self) times") }
+
+    /// "1 line" or "2 lines".
+    var lines: String { self == 1 ? String(localized: "1 line") : String(localized: "\(self) lines") }
+
     /// Minutes as "20 min" or "1 hr, 30 min".
     var durationText: String {
         Duration.seconds(self * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))

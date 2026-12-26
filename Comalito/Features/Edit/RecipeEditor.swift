@@ -100,16 +100,20 @@ struct RecipeForm: View {
     var body: some View {
         List {
             Section {
-                TextField("Name of the dish", text: $content.title, axis: .vertical)
+                TextField("Name of the dish", text: $content.title, prompt: .hint("Name of the dish"), axis: .vertical)
                     .type(.draftName)
                     .focused($focus, equals: .title)
                     .submitLabel(.next)
                     .padding(12)
                     .background(Color.fill, in: .rect(cornerRadius: 10))
                 FormRow(title: "From") {
-                    TextField("Who told you?", text: Binding(get: { content.from ?? "" }, set: { content.from = $0 }))
-                        .multilineTextAlignment(.trailing)
-                        .focused($focus, equals: .from)
+                    TextField(
+                        "Who told you?",
+                        text: Binding(get: { content.from ?? "" }, set: { content.from = $0 }),
+                        prompt: .hint("Who told you?")
+                    )
+                    .multilineTextAlignment(.trailing)
+                    .focused($focus, equals: .from)
                 }
                 FormRow(title: "Serves") { ServingsMenu(servings: $content.servings) }
                 FormRow(title: "Plate") { rim }
@@ -143,12 +147,17 @@ struct RecipeForm: View {
             .plainRow()
             Section {
                 SectionTitle("Notes").padding(.top, 12)
-                TextField("Anything worth remembering", text: $content.notes, axis: .vertical)
-                    .type(.body)
-                    .lineLimit(3...)
-                    .focused($focus, equals: .notes)
-                    .padding(12)
-                    .background(Color.fill, in: .rect(cornerRadius: 10))
+                TextField(
+                    "Anything worth remembering",
+                    text: $content.notes,
+                    prompt: .hint("Anything worth remembering"),
+                    axis: .vertical
+                )
+                .type(.body)
+                .lineLimit(3...)
+                .focused($focus, equals: .notes)
+                .padding(12)
+                .background(Color.fill, in: .rect(cornerRadius: 10))
             }
             .plainRow()
         }
@@ -186,15 +195,15 @@ struct RecipeForm: View {
     private func ingredient(_ line: Binding<Ingredient>) -> some View {
         let change = changes.first { $0.id == line.wrappedValue.id && $0.old != nil && $0.new != nil }
         return HStack(alignment: .top, spacing: 6) {
-            TextField("Amount", text: line.amount)
+            TextField("Amount", text: line.amount, prompt: .hint("Amount"))
                 .type(.amount)
                 .focused($focus, equals: .amount(line.wrappedValue.id))
                 .submitLabel(.next)
                 .onSubmit { focus = .name(line.wrappedValue.id) }
                 .field()
-                .frame(width: 100)
+                .frame(width: 112)
             VStack(alignment: .leading, spacing: 2) {
-                TextField("Ingredient", text: line.name, axis: .vertical)
+                TextField("Ingredient", text: line.name, prompt: .hint("Ingredient"), axis: .vertical)
                     .type(.body)
                     .focused($focus, equals: .name(line.wrappedValue.id))
                 if let old = change?.old { Text("Was \(old)").type(.supporting).foregroundStyle(Color.secondaryInk) }
@@ -208,9 +217,14 @@ struct RecipeForm: View {
         HStack(alignment: .top, spacing: 6) {
             Text("\(number)").type(.amount).frame(width: 24, alignment: .leading).padding(.top, 12)
             VStack(alignment: .leading, spacing: 4) {
-                TextField(number == 1 ? "First step" : "Next step", text: step.text, axis: .vertical)
-                    .type(.body)
-                    .focused($focus, equals: .step(step.wrappedValue.id))
+                TextField(
+                    "Step",
+                    text: step.text,
+                    prompt: .hint(number == 1 ? "First step" : "Next step"),
+                    axis: .vertical
+                )
+                .type(.body)
+                .focused($focus, equals: .step(step.wrappedValue.id))
                 if let minutes = StepReader.minutes(in: step.wrappedValue.text) {
                     Label("\(minutes.durationText) timer", systemImage: "timer")
                         .type(.supporting).foregroundStyle(Color.secondaryInk)
@@ -285,7 +299,7 @@ struct WhyView: View {
                 if changes.count > 3 {
                     Text("And \(changes.count - 3) more").type(.supporting).foregroundStyle(Color.secondaryInk)
                 }
-                TextField("Mamá said more", text: $reason, axis: .vertical)
+                TextField("Mamá said more", text: $reason, prompt: .hint("Mamá said more"), axis: .vertical)
                     .type(.body)
                     .lineLimit(2...5)
                     .focused($isFocused)
