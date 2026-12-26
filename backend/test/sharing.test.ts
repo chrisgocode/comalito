@@ -6,6 +6,7 @@ import { env, finishCheck, id, Phone, request, saveRecipe } from './client'
 type PublicRecipe = {
   recipeId: string
   versionId: string
+  author: { id: string; following: boolean }
   content: { title: string }
   forkedFrom: { name: string; content: { title: string } | null } | null
 }
