@@ -26,6 +26,7 @@ struct AmountRow: View {
                     amountText.frame(width: Space.amountColumn, alignment: .leading)
                     nameAndNote
                 }
+                .padding(.vertical, 9)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)

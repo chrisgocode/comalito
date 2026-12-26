@@ -8,6 +8,7 @@ struct RecipeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var colorScheme
     @Query private var meals: [MealRecord]
     @State private var servings: Int?
     @State private var changes: [DatedChange] = []
@@ -62,6 +63,10 @@ struct RecipeView: View {
         } action: { _, isPast in
             isNameHidden = isPast
         }
+        // The iron under the bar would tint its fade a muddy grey, so there is no fade until the pile is past.
+        .scrollEdgeEffectHidden(!isNameHidden && !meals.isEmpty, for: .top)
+        // Nor may the iron turn the clock white, which is lost beside it.
+        .toolbarColorScheme(colorScheme, for: .navigationBar)
         .safeAreaBar(edge: .bottom) {
             Group {
                 // Without steps there is nothing to walk through.
