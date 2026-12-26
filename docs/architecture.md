@@ -4,10 +4,10 @@ Comalito is a native iPhone app that owns the user's recipes, plus a small Cloud
 
 ## Principles
 
-1. **The phone is the source of truth.** Everything except the social tab works offline and signed out.
-2. **Nothing the user made is ever lost.** Save locally first, keep every version, make every upload safe to repeat.
+1. **The phone is the source of truth.** Everything except the social tab works offline and signed out, once the speech model for your language has downloaded.
+2. **Nothing the user made is ever lost.** Save locally first, keep every version, and make every request safe to repeat.
 3. **The model proposes, code checks, the user decides.** A generated recipe is a draft until it is reviewed.
-4. **Private by default.** Recording audio and the meal diary never become public. Publishing a recipe is a deliberate act.
+4. **Private by default.** Recordings and the meal diary never become public. Publishing a recipe is a deliberate act.
 
 ## Overview
 
@@ -43,40 +43,66 @@ The memo is a saved job, `recorded → transcribed → drafted → reviewed`, so
 5. Check it against the transcript. Remove anything that was never said. Flag amounts that came from a self-correction.
 6. The user reviews the draft. A flagged line can play the moment in the recording it came from.
 
-If Foundation Models are unavailable, the app offers to send the **transcript** to our server, after asking permission. If that is declined or fails, it opens the editor with the transcript alongside. Audio never leaves the phone.
+If Foundation Models are unavailable, the app offers to send the **transcript** to our server, after asking permission. If that is declined or fails, it opens the editor with the transcript alongside. Audio is never sent to our servers.
 
 ## Data model
 
 | Record | Notes |
 |---|---|
-| `recipe` | ID made on the phone. Current content, version, visibility (`private` or `public`), and where it was forked from |
-| `recipe_version` | Every saved edit, with an optional note about why. Powers history, restore and conflict recovery |
+| `recipe` | UUID made on the phone. Current content, current version, and where it was forked from |
+| `recipe_version` | Every saved edit, with a UUID, its parent version and an optional note about why. Powers history, restore and conflict recovery |
+| `publication` | The one version of a recipe that others can see, and its review state. Public reads use only this |
 | `meal` | One time you cooked: date, photos, rating, notes, optional recipe and its version. Always private |
 | `photo` | Immutable. A 2,048 px image and a 480 px thumbnail, with location metadata removed on the phone |
 | `follow`, `block`, `report` | Social and safety |
 
-A **fork** is a new recipe that you own, copied from one version of someone's public recipe. It keeps credit and a link, survives if the original is deleted, and can show what you changed. Photos are not copied, since they belong to the author.
+A **fork** is a new recipe that you own, copied from the published version of someone's recipe. It keeps credit and a link, survives if the original is deleted, and can show what you changed. Photos are not copied, since they belong to the author. The server checks that the source really is published and not blocked; otherwise the copy is saved without credit.
+
+Every record carries a schema number. An app that is too old to understand a record shows it read-only, and the server rejects its writes, so an old phone can't erase new fields.
 
 ## Sync
 
-- **Push.** Each outbox entry has an ID made on the phone. The server ignores IDs it has already applied, so a lost reply is safe to retry.
-- **Pull.** Every write takes the next number from a per-user counter in the same D1 batch. The phone asks for everything after the last number it saw.
-- **Conflicts.** The last write becomes current and the other stays in version history, with a notice in the app. Merging ingredient lines automatically could produce a recipe nobody wrote.
-- **Deletes** are tombstones, so they reach other devices.
-- **Photos** upload through a background `URLSession` that continues after the app is suspended. The record syncs first and shows a placeholder elsewhere until the image arrives.
+**Push**
+- Each change has an ID made on the phone. Inserting that ID is the first statement of the D1 batch, so a replay aborts the whole batch and is reported as already applied.
+- Each recipe change names the version it was based on. If that is still current, the change becomes current. If not, the server keeps its current version, stores the incoming one in history, and the app shows a notice. A tablet that was offline for weeks can't overwrite newer work.
+- Publishing and unpublishing are separate online commands, never synced fields.
+- A change the server permanently rejects is parked with a visible "Not synced" notice. The rest of the queue carries on.
+
+**Pull**
+- Every changed row takes its own number from a per-user counter, in the same batch as the write. This includes changes made by the server, such as a review result.
+- The Worker reads all tables in one batch, merges by number, and returns a cursor equal to the last number sent. The phone saves the page and the cursor in one transaction.
+- Replies include a `syncEpoch` kept in Worker configuration. If it changes, after a database restore, phones pull from zero and push anything the server is missing.
+- An app update that raises the schema number also pulls from zero.
+
+**Deletes** win over edits. A deleted recipe can be restored for 30 days, then its content is erased and only the tombstone stays.
+
+**Photos** upload through a background `URLSession`. At launch the app compares unconfirmed photos with running uploads and re-queues the missing ones, because a force quit cancels them and tokens expire. The file stays on the phone until the server confirms it. Stored photos are erased only after 30 days with no recipe version or meal using them.
+
+## Local store
+
+- Each account has its own store, outbox, cursor and upload session. Signing out closes them; it never deletes unsynced work. Recipes made while signed out move into an account once, after asking.
+- Autosave is off. Editors work on plain values, and one store function writes the change and its outbox entry together.
+- The SwiftData schema is versioned from the first release. The store is copied before a migration and is never deleted automatically.
 
 ## Accounts and access
 
-- Sign in with Apple. The Worker verifies Apple's token and nonce, then issues a 30-minute signed access token and a long-lived refresh token stored only as a hash. Refresh tokens don't rotate, because a lost reply during rotation would sign the user out.
-- Every private query filters by owner. Private objects answer 404, not 403.
-- Deleting an account blocks sign-in at once and hides public recipes. A queued job then erases rows and photos.
+- Sign in with Apple. The Worker verifies Apple's token and nonce, then issues a 30-minute signed access token and a refresh token, stored as a hash with one row per device. Refresh tokens don't rotate, because a lost reply during rotation could sign the user out. Sign-out deletes the row, and unused ones expire.
+- Every private query filters by owner, and every write also requires the account to be active, in the same batch. Private objects answer 404, not 403.
+- Photo access comes from the recipe's publication or from ownership, never from knowing the photo's ID.
+- Deleting an account blocks writes at once and hides public recipes. A job then erases rows and photos, removes the name from fork credits, and revokes the Apple token. It runs again after the last access token has expired.
 
 ## Sharing and safety
 
-- Publishing sets a recipe to `pending`. A queue job checks text and photo, then marks it `public` or `held`. If the check is down, the job retries and nothing goes public unchecked.
-- The feed is a query over the people you follow, not a copy per follower. Revisit if someone follows thousands of accounts.
-- Any recipe or profile can be reported, and any user blocked. A block hides both people from each other.
+- Publishing submits one exact version and its photo. A queue job checks both image sizes and the text, then approves or holds **that version**, only if it is still the pending one. Editing a published recipe submits a new version while the approved one stays up.
+- If the check is down, the job retries. Nothing goes public unchecked. Cron works from job state in D1, not from queue messages, which expire.
+- Display names, bios and profile photos go through the same check.
+- Any recipe or profile can be reported, and any user blocked. A block removes follows both ways and hides both people from each other. Reports and held items alert the operator.
+- The feed is a query over the people you follow, read from the primary in v1 so that blocks and unpublishing take effect immediately.
 - Each public recipe has a web page, so it can be shared with people who don't have the app.
+
+## Server drafting
+
+Only for phones without Apple Intelligence, only after the user agrees, and only when signed in. Transcripts are length-capped, quota is counted in D1 before the call, and a global daily limit turns the feature off. Everyone else gets the editor with the transcript alongside.
 
 ## Failure behaviour
 
@@ -84,11 +110,19 @@ A **fork** is a new recipe that you own, copied from one version of someone's pu
 |---|---|
 | No network, or Worker down | App works; outbox waits and retries with backoff |
 | App killed while recording or drafting | Audio is on disk; the job resumes |
+| Speech model not downloaded yet | The memo waits as `recorded` and continues once the model arrives |
 | Duplicate or replayed request | Applied once |
-| D1 overloaded | 503; the phone retries. Reads for the feed come from replicas |
-| R2 or upload failure | Photo stays on the phone and retries |
-| Moderation AI down | Recipe stays `pending`; cron re-queues it |
-| Bad deploy or bad data | Roll back the Worker; restore D1 to any minute in 30 days |
+| D1 overloaded | 503; the phone retries |
+| Photo upload fails | Photo stays on the phone and is re-queued |
+| Moderation AI down | The new version stays pending; cron re-queues it |
+| Bad deploy | Roll back the Worker. Database changes only ever add columns; removals wait a release, so old code keeps working |
+| Bad data | Follow the restore runbook below |
+
+**Restoring D1** overwrites the database in place and would undo deletions, blocks and unpublishing. Turn public reads off, export those three, restore, reapply them, raise `syncEpoch`, then reopen. Photos in R2 are not part of a restore.
+
+## What is not backed up by us
+
+Signed-out recipes and all audio exist only on the phone and in its device backup. The app says so. Audio is never sent to our servers.
 
 ## Growth path
 

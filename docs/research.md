@@ -29,11 +29,11 @@ From the iOS 27.2 SDK interfaces:
 |---|---|
 | A D1 database is single-threaded and capped at 10 GB; the cap can't be raised ([limits](https://developers.cloudflare.com/d1/platform/limits/)) | Fine for v1. Private data is keyed by owner so it can move to per-user databases later |
 | D1 retries reads itself, never writes ([retry queries](https://developers.cloudflare.com/d1/best-practices/retry-queries/)) | Every write is idempotent on a client-made ID |
-| D1 read replicas only serve requests that use the Sessions API ([replication](https://developers.cloudflare.com/d1/best-practices/read-replication/)) | Feed reads use replicas, sync uses the primary |
-| Time Travel restores to any minute in the last 30 days ([docs](https://developers.cloudflare.com/d1/reference/time-travel/)) | Covers database backups |
+| D1 read replicas only serve requests that use the Sessions API ([replication](https://developers.cloudflare.com/d1/best-practices/read-replication/)) | Everything reads the primary in v1; the feed can move to replicas later |
+| Time Travel restores to any minute in the last 30 days ([docs](https://developers.cloudflare.com/d1/reference/time-travel/)) | Covers bad data, but it overwrites in place and excludes R2, so it needs a runbook |
 | Rate-limit bindings are approximate and per location ([docs](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)) | Used for abuse only. AI quota is counted in D1 |
 | Image transformations cost $0.50 per 1,000 past 5,000 a month ([pricing](https://developers.cloudflare.com/images/pricing/)) | The phone makes the thumbnail, so the bill is zero |
-| Queues retry three times by default, then dead-letter ([docs](https://developers.cloudflare.com/queues/configuration/batching-retries/)) | Moderation runs on a queue |
+| Queues retry three times by default, then delete the message unless a dead-letter queue is set ([docs](https://developers.cloudflare.com/queues/configuration/batching-retries/)) | Moderation runs on a queue with a dead-letter queue, and cron recovers from job state in D1 |
 
 ## App Review
 
