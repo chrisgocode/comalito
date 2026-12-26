@@ -167,6 +167,8 @@ describe('people', () => {
     expect(await feed(beto)).toEqual([])
     expect((await beto.send('PUT', `/v1/people/${ana.userId}/follow`)).status).toBe(204)
     expect(await feed(beto)).toEqual([second.recipeId, first.recipeId])
+    const shown = await beto.get<PublicRecipe>(`/v1/public/${first.recipeId}`)
+    expect(shown.author).toMatchObject({ id: ana.userId, following: true })
 
     await ana.send('PUT', `/v1/people/${beto.userId}/block`)
     expect(await feed(beto)).toEqual([])

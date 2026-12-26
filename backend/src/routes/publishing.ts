@@ -86,6 +86,7 @@ publishRoutes.delete('/:id/publish', async (c) => {
 export const SELECT_PUBLIC = `
   SELECT p.recipe_id, p.live_version_id, p.live_changes, p.live_photo_id, p.live_crop, p.live_at,
          v.schema, v.content, u.id AS author_id, u.name AS author_name, u.handle AS author_handle,
+         EXISTS (SELECT 1 FROM follows WHERE follows.user_id = ?1 AND follows.followed_id = u.id) AS following,
          r.forked_recipe_id, r.forked_version_id, r.forked_user_id, f.name AS forked_name,
          CASE WHEN r.forked_user_id = ?1 OR EXISTS (
            SELECT 1 FROM publications s
@@ -112,6 +113,7 @@ export type PublicRow = {
   author_id: string
   author_name: string
   author_handle: string
+  following: number
   forked_recipe_id: string | null
   forked_version_id: string | null
   forked_user_id: string | null
@@ -129,7 +131,12 @@ export function toPublicRecipe(row: PublicRow) {
     photoId: row.live_photo_id,
     crop: row.live_crop && JSON.parse(row.live_crop),
     publishedAt: row.live_at,
-    author: { id: row.author_id, name: row.author_name, handle: row.author_handle },
+    author: {
+      id: row.author_id,
+      name: row.author_name,
+      handle: row.author_handle,
+      following: row.following === 1,
+    },
     forkedFrom: row.forked_recipe_id &&
       row.forked_name && {
         recipeId: row.forked_recipe_id,
