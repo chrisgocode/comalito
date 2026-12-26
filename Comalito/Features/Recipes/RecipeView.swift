@@ -309,8 +309,8 @@ extension DatedChange {
 }
 
 extension Int {
-    /// "1 time" or "7 times".
-    var times: String { self == 1 ? String(localized: "1 time") : String(localized: "\(self) times") }
+    /// "once" or "7 times".
+    var times: String { self == 1 ? String(localized: "once") : String(localized: "\(self) times") }
 
     /// "1 line" or "2 lines".
     var lines: String { self == 1 ? String(localized: "1 line") : String(localized: "\(self) lines") }

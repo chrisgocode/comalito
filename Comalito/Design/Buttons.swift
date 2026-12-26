@@ -14,6 +14,8 @@ struct PrimaryButtonStyle: ButtonStyle {
             .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 54)
             .background(Color.action, in: .capsule)
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
+            // Lists pass behind it, and shouldn't show through while it is faded.
+            .background(Color.ground, in: .capsule)
             .contentShape(.capsule)
     }
 }
