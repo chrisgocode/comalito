@@ -52,6 +52,8 @@ enum StoreMigrations: SchemaMigrationPlan {
     var publicationState: String?
     var publicationRefusal: String?
     public internal(set) var liveVersionID: UUID?
+    /// The photo others see. Chosen again when changes are published, so it isn't taken away by accident.
+    public internal(set) var livePhotoID: UUID?
     var isHiddenByReports: Bool
 
     init(id: UUID, content: RecipeContent, versionID: UUID, createdAt: Date) {

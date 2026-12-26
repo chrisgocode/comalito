@@ -158,6 +158,7 @@ enum Wire {
         var state: String
         var refusal: String?
         var liveVersionId: UUID?
+        var livePhotoId: UUID?
         var hidden: Int
     }
 }

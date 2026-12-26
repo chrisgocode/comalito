@@ -146,6 +146,23 @@ func arroz(_ title: String = "Arroz con pollo", garlic: String = "4") -> RecipeC
         try library.eraseOldDeletions(now: .now.addingTimeInterval(31 * 86_400))
         #expect(library.recipe(id) == nil)
     }
+
+    @Test func `remembers what others see until it is taken back`() throws {
+        let library = try temporaryLibrary()
+        let (id, photo) = (UUID(), UUID())
+        let version = try #require(try library.saveRecipe(id, arroz()))
+        let json = """
+            {"epoch":"1","cursor":3,"more":false,"items":[{"kind":"publication","id":"\(id)","state":"public",
+             "refusal":null,"liveVersionId":"\(version)","livePhotoId":"\(photo)","hidden":0}]}
+            """
+        try library.apply(try JSONDecoder().decode(Wire.PullReply.self, from: Data(json.utf8)))
+        let recipe = try #require(library.recipe(id))
+        #expect(recipe.publication == .isPublic)
+        #expect((recipe.liveVersionID, recipe.livePhotoID) == (version, photo))
+
+        try library.setPublication("private", for: id)
+        #expect((recipe.liveVersionID, recipe.livePhotoID) == (nil, nil))
+    }
 }
 
 @MainActor @Suite struct MemoPipelineTests {
@@ -199,5 +216,26 @@ func arroz(_ title: String = "Arroz con pollo", garlic: String = "4") -> RecipeC
         let memo = try await settled(id, in: library) { $0.problem != nil }
         #expect((memo.stage, memo.problem) == (.transcribed, .cannotWrite))
         #expect(memo.transcript == words)
+    }
+
+    @Test func `a half checked draft is kept, and never replaces the saved recipe`() throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        try library.addMemo(id, duration: 60)
+        try MemoPipeline(
+            library: library,
+            models: .init(transcribe: { _ in throw NotReady() }, write: write(.init(content: .init())))
+        )
+        .writeByHand(id)
+        let flag = RecipeDraft.Flag(id: UUID(), reason: .missingAmount, moment: nil)
+        try library.keepDraft(id, arroz("Half done"), openFlags: [flag])
+        #expect(
+            library.memo(id)?.draft
+                == RecipeDraft(content: arroz("Half done"), flags: [flag], isByHand: true)
+        )
+
+        _ = try library.finishMemo(id, as: arroz("Done"), openFlags: [])
+        try library.keepDraft(id, arroz("Too late"), openFlags: [])
+        #expect(library.memo(id)?.draft?.content.title == "Done")
     }
 }

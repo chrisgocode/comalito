@@ -205,12 +205,18 @@ extension Library {
         recipe.publicationState = item.state
         recipe.publicationRefusal = item.refusal
         recipe.liveVersionID = item.liveVersionId
+        recipe.livePhotoID = item.livePhotoId
         recipe.isHiddenByReports = item.hidden == 1
     }
 
     /// Shows the new state right after asking, before the next pull confirms it.
     public func setPublication(_ state: String, for recipeID: UUID) throws {
-        recipe(recipeID)?.publicationState = state
+        guard let recipe = recipe(recipeID) else { return }
+        recipe.publicationState = state
+        if state == "private" {
+            recipe.liveVersionID = nil
+            recipe.livePhotoID = nil
+        }
         try context.save()
     }
 

@@ -117,7 +117,7 @@ import Observation
     /// Opens an empty draft, for writing it by hand beside the words.
     public func writeByHand(_ id: UUID) throws {
         try library.updateMemo(id) {
-            $0.draft = RecipeDraft(content: RecipeContent())
+            $0.draft = RecipeDraft(content: RecipeContent(), isByHand: true)
             $0.problem = nil
             $0.stage = .drafted
         }

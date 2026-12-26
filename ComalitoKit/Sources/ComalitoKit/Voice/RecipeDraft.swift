@@ -25,10 +25,13 @@ public struct RecipeDraft: Codable, Hashable, Sendable {
 
     public var content: RecipeContent
     public var flags: [Flag]
+    /// The cook writes it, beside the recording's words.
+    public var isByHand: Bool
 
-    public init(content: RecipeContent, flags: [Flag] = []) {
+    public init(content: RecipeContent, flags: [Flag] = [], isByHand: Bool = false) {
         self.content = content
         self.flags = flags
+        self.isByHand = isByHand
     }
 
     /// The recording had no recipe in it.

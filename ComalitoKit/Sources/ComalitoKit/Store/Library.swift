@@ -102,6 +102,7 @@ import SwiftData
         recipe.deletedAt = .now
         recipe.publicationState = nil
         recipe.liveVersionID = nil
+        recipe.livePhotoID = nil
         queueCommand(.delete, id)
         try commit()
     }
@@ -291,6 +292,17 @@ import SwiftData
         guard let memo = memo(id) else { return }
         change(memo)
         try context.save()
+    }
+
+    /// Keeps what was checked so far, for closing the draft and finishing later.
+    public func keepDraft(_ id: UUID, _ content: RecipeContent, openFlags: [RecipeDraft.Flag]) throws {
+        try updateMemo(id) {
+            // Already saved as a recipe, or still being written.
+            guard $0.stage == .drafted, var draft = $0.draft else { return }
+            draft.content = content
+            draft.flags = openFlags
+            if draft != $0.draft { $0.draft = draft }
+        }
     }
 
     /// Saves the checked draft as a recipe and links the recording to it. `openFlags` can still be answered later.
