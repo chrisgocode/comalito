@@ -1,0 +1,24 @@
+#include "Project.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = com.chrisgo.comalito
+PRODUCT_NAME = Comalito
+INFOPLIST_FILE = Config/Info.plist
+GENERATE_INFOPLIST_FILE = YES
+CODE_SIGN_ENTITLEMENTS = Config/Comalito.entitlements
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor
+ENABLE_PREVIEWS = YES
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
+
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait
+INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.food-and-drink
+
+// Simulator builds use a local server (`make server`). Device builds use the sandbox. Release uses production.
+COMALITO_API_URL[config=Debug][sdk=iphonesimulator*] = http:/$()/localhost:8787
+COMALITO_API_URL[config=Debug][sdk=iphoneos*] = https:/$()/comalito-sandbox.chrisgo.dev
+COMALITO_API_URL[config=Release] = https:/$()/comalito.chrisgo.dev
+
+// Optional overrides for one machine. Git-ignored.
+#include? "Local.xcconfig"

@@ -1,0 +1,31 @@
+{
+  "name": "comalito-backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --env sandbox --port 8787",
+    "build": "wrangler deploy --dry-run --env production --outdir dist",
+    "migrate:local": "wrangler d1 migrations apply DB --local --env sandbox",
+    "migrate:sandbox": "wrangler d1 migrations apply DB --remote --env sandbox",
+    "migrate:production": "wrangler d1 migrations apply DB --remote --env production",
+    "deploy:sandbox": "bun run migrate:sandbox && wrangler deploy --env sandbox",
+    "deploy:production": "bun run migrate:production && wrangler deploy --env production",
+    "cf-typegen": "wrangler types --env-interface CloudflareBindings --env sandbox --strict-vars=false",
+    "typecheck": "bun run cf-typegen && tsc --noEmit",
+    "test": "vitest run",
+    "check": "biome check .",
+    "check:write": "biome check --write ."
+  },
+  "dependencies": {
+    "hono": "4.13.8",
+    "jose": "6.3.1",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.11",
+    "@cloudflare/vitest-pool-workers": "0.22.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11",
+    "wrangler": "4.137.0"
+  }
+}

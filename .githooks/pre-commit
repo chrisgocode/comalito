@@ -1,0 +1,14 @@
+#!/bin/sh
+# Lints only what is staged. Install with `make setup`.
+set -e
+
+git diff --cached --check
+
+swift_files=$(git diff --cached --name-only --diff-filter=ACM -- '*.swift')
+if [ -n "$swift_files" ]; then
+  echo "$swift_files" | tr '\n' '\0' | xargs -0 swift format lint --strict --parallel
+fi
+
+if ! git diff --cached --quiet -- backend; then
+  (cd backend && bun run check)
+fi

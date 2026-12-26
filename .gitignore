@@ -1,0 +1,29 @@
+.DS_Store
+
+# Xcode and Swift Package Manager
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+.build/
+.swiftpm/
+*.xcresult
+*.ipa
+*.dSYM.zip
+
+# Backend
+node_modules/
+.wrangler/
+dist/
+
+# Credentials: never commit
+.env*
+.dev.vars*
+!.dev.vars.example
+*.p8
+*.p12
+*.mobileprovision
+
+# Local tools
+.serena/
+Config/Local.xcconfig

@@ -1,0 +1,34 @@
+name: iOS
+
+# macOS minutes are billed on private repositories, so this runs only when Swift code or project settings change.
+on:
+  pull_request:
+    paths: [Comalito/**, ComalitoKit/**, Comalito.xcodeproj/**, Config/**, .swift-format, .github/workflows/ios.yml]
+  push:
+    branches: [main]
+    paths: [Comalito/**, ComalitoKit/**, Comalito.xcodeproj/**, Config/**, .swift-format, .github/workflows/ios.yml]
+
+permissions: {}
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint
+        run: swift format lint --strict --recursive --parallel Comalito ComalitoKit/Package.swift ComalitoKit/Sources ComalitoKit/Tests
+      - name: Test the package
+        run: swift test --package-path ComalitoKit
+      - name: Build the app
+        run: xcodebuild build -project Comalito.xcodeproj -scheme Comalito -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet
