@@ -1,7 +1,7 @@
 SWIFT_DIRS := Comalito ComalitoKit/Package.swift ComalitoKit/Sources ComalitoKit/Tests
 SIMULATOR ?= iPhone 17
 
-.PHONY: setup format lint test test-models build server
+.PHONY: setup format lint test test-models test-server build server
 
 setup: ## Install backend packages and the pre-commit hook
 	git config core.hooksPath .githooks
@@ -21,6 +21,9 @@ test: ## Fast tests for the Swift package and the backend
 
 test-models: ## Tests against the real speech and language models. Needs Apple Intelligence on this Mac
 	cd ComalitoKit && COMALITO_TEST_MODELS=1 swift test --filter OnDeviceModelTests
+
+test-server: ## Tests with two phones against `make server`, which must be running
+	cd ComalitoKit && COMALITO_TEST_SERVER=http://localhost:8787 swift test --filter ServerTests
 
 build: ## Build the app for the simulator
 	xcodebuild build -project Comalito.xcodeproj -scheme Comalito -destination 'platform=iOS Simulator,name=$(SIMULATOR)' -derivedDataPath build -quiet CODE_SIGNING_ALLOWED=NO

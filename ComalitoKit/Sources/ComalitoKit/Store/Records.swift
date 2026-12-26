@@ -1,0 +1,295 @@
+import Foundation
+import SwiftData
+
+/// The newest record layout this app understands. Raise it together with `CURRENT_SCHEMA` in the backend.
+public enum SyncSchema {
+    public static let current = 1
+}
+
+/// The first shipped layout. Later ones get their own `VersionedSchema` and a migration stage.
+public enum StoreV1: VersionedSchema {
+    public static let versionIdentifier = Schema.Version(1, 0, 0)
+    public static var models: [any PersistentModel.Type] {
+        [
+            RecipeRecord.self, VersionRecord.self, MealRecord.self, PhotoRecord.self, MemoRecord.self,
+            OutboxRecord.self,
+            SyncRecord.self,
+        ]
+    }
+}
+
+enum StoreMigrations: SchemaMigrationPlan {
+    static var schemas: [any VersionedSchema.Type] { [StoreV1.self] }
+    static var stages: [MigrationStage] { [] }
+}
+
+/// A recipe as it is now. Change it only through `Library`.
+@Model public final class RecipeRecord {
+    @Attribute(.unique) public private(set) var id: UUID
+    /// Copies of what lists sort and show, so they don't decode every recipe.
+    public private(set) var title: String
+    public private(set) var from: String?
+    public private(set) var versionID: UUID
+    /// The version the server last said is current. Differs from `versionID` while an edit waits to be sent.
+    var serverVersionID: UUID?
+    var schema: Int
+    private var contentData: Data
+    public var createdAt: Date
+    public internal(set) var updatedAt: Date
+    public internal(set) var openedAt: Date
+    public internal(set) var deletedAt: Date?
+
+    /// Set when this began as someone else's recipe.
+    public internal(set) var forkedRecipeID: UUID?
+    var forkedVersionID: UUID?
+    public internal(set) var forkedName: String?
+
+    /// The recording it was written from. Exists only on this phone.
+    public internal(set) var memoID: UUID?
+    /// Another device saved a newer version first, so an edit made here went to the history instead.
+    public internal(set) var conflictVersionID: UUID?
+
+    var publicationState: String?
+    var publicationRefusal: String?
+    public internal(set) var liveVersionID: UUID?
+    var isHiddenByReports: Bool
+
+    init(id: UUID, content: RecipeContent, versionID: UUID, createdAt: Date) {
+        self.id = id
+        title = content.title
+        from = content.from
+        self.versionID = versionID
+        schema = SyncSchema.current
+        contentData = JSON.encode(content)
+        self.createdAt = createdAt
+        updatedAt = createdAt
+        openedAt = createdAt
+        isHiddenByReports = false
+    }
+
+    public var content: RecipeContent {
+        JSON.decode(RecipeContent.self, from: contentData) ?? RecipeContent(title: title)
+    }
+
+    /// Written by a newer version of the app. Shown, but not edited, so no field is lost.
+    public var isReadOnly: Bool { schema > SyncSchema.current }
+
+    func show(_ content: RecipeContent, version: UUID, schema: Int = SyncSchema.current) {
+        title = content.title
+        from = content.from
+        contentData = JSON.encode(content)
+        versionID = version
+        self.schema = schema
+    }
+
+    public enum Publication: Hashable, Sendable {
+        case onlyMe
+        case checking
+        case isPublic
+        /// With the server's reason, such as "contact_details".
+        case refused(String)
+        /// Several people reported it, so nobody else sees it until it has been looked at.
+        case hidden
+    }
+
+    public var publication: Publication {
+        switch publicationState {
+        case "checking": .checking
+        case "refused": .refused(publicationRefusal ?? "")
+        case "public": isHiddenByReports ? .hidden : .isPublic
+        default: .onlyMe
+        }
+    }
+}
+
+/// One saved edit. Never changes.
+@Model public final class VersionRecord {
+    @Attribute(.unique) public private(set) var id: UUID
+    public private(set) var recipeID: UUID
+    public private(set) var parentID: UUID?
+    var schema: Int
+    private var contentData: Data
+    /// Why it was changed, in the cook's words.
+    public private(set) var reason: String?
+    public private(set) var createdAt: Date
+
+    init(id: UUID, recipeID: UUID, parentID: UUID?, content: RecipeContent, reason: String?, createdAt: Date) {
+        self.id = id
+        self.recipeID = recipeID
+        self.parentID = parentID
+        schema = SyncSchema.current
+        contentData = JSON.encode(content)
+        self.reason = reason
+        self.createdAt = createdAt
+    }
+
+    public var content: RecipeContent { JSON.decode(RecipeContent.self, from: contentData) ?? RecipeContent() }
+}
+
+/// One time something was cooked. Only ever visible to its owner.
+@Model public final class MealRecord {
+    @Attribute(.unique) public private(set) var id: UUID
+    public internal(set) var recipeID: UUID?
+    var versionID: UUID?
+    /// The dish's name then, kept even if the recipe is renamed or deleted.
+    public internal(set) var title: String
+    public internal(set) var cookedAt: Date
+    public internal(set) var stars: Int?
+    public internal(set) var note: String
+    public internal(set) var photoID: UUID?
+    private var cropData: Data?
+    private var rimName: String
+    var schema: Int
+    var updatedAt: Date
+    public internal(set) var deletedAt: Date?
+
+    init(id: UUID) {
+        self.id = id
+        title = ""
+        cookedAt = .now
+        note = ""
+        rimName = Rim.steel.rawValue
+        schema = SyncSchema.current
+        updatedAt = .distantPast
+    }
+
+    public internal(set) var crop: PhotoCrop? {
+        get { cropData.flatMap { JSON.decode(PhotoCrop.self, from: $0) } }
+        set { cropData = newValue.map { JSON.encode($0) } }
+    }
+
+    public internal(set) var rim: Rim {
+        get { Rim(rawValue: rimName) ?? .steel }
+        set { rimName = newValue.rawValue }
+    }
+}
+
+/// The part of a photo shown on the round plate.
+public struct PhotoCrop: Codable, Hashable, Sendable {
+    /// The centre, as fractions of the photo's width and height.
+    public var x: Double
+    public var y: Double
+    /// As a fraction of the photo's shorter side.
+    public var radius: Double
+
+    public init(x: Double, y: Double, radius: Double) {
+        self.x = x
+        self.y = y
+        self.radius = radius
+    }
+
+    public static let centred = PhotoCrop(x: 0.5, y: 0.5, radius: 0.5)
+}
+
+/// A photo's upload state. The files are on disk, named by `id`.
+@Model final class PhotoRecord {
+    @Attribute(.unique) var id: UUID
+    var isLargeUploaded: Bool
+    var isSmallUploaded: Bool
+
+    init(id: UUID, isUploaded: Bool = false) {
+        self.id = id
+        isLargeUploaded = isUploaded
+        isSmallUploaded = isUploaded
+    }
+}
+
+/// A recording on its way to becoming a recipe. Saved at every stage, so it continues after a crash.
+@Model public final class MemoRecord {
+    public enum Stage: String, Sendable {
+        case recorded, transcribed, drafted, reviewed
+    }
+
+    public enum Problem: String, Sendable {
+        /// The speech model isn't on this phone yet.
+        case waitingForSpeechModel
+        case nothingHeard
+        /// No Apple Intelligence. The words can be sent to our server, if the person agrees.
+        case cannotWrite
+    }
+
+    @Attribute(.unique) public private(set) var id: UUID
+    public private(set) var createdAt: Date
+    public internal(set) var duration: TimeInterval
+    private var stageName: String
+    private var problemName: String?
+    private var transcriptData: Data?
+    private var draftData: Data?
+    public internal(set) var recipeID: UUID?
+
+    init(id: UUID, duration: TimeInterval) {
+        self.id = id
+        self.duration = duration
+        createdAt = .now
+        stageName = Stage.recorded.rawValue
+    }
+
+    public internal(set) var stage: Stage {
+        get { Stage(rawValue: stageName) ?? .recorded }
+        set { stageName = newValue.rawValue }
+    }
+
+    public internal(set) var problem: Problem? {
+        get { problemName.flatMap(Problem.init) }
+        set { problemName = newValue?.rawValue }
+    }
+
+    public internal(set) var transcript: Transcript? {
+        get { transcriptData.flatMap { JSON.decode(Transcript.self, from: $0) } }
+        set { transcriptData = newValue.map { JSON.encode($0) } }
+    }
+
+    public internal(set) var draft: RecipeDraft? {
+        get { draftData.flatMap { JSON.decode(RecipeDraft.self, from: $0) } }
+        set { draftData = newValue.map { JSON.encode($0) } }
+    }
+}
+
+/// A change waiting to be sent. Saved in the same transaction as the change itself.
+@Model final class OutboxRecord {
+    @Attribute(.unique) var id: UUID
+    var order: Int
+    /// The recipe or meal it changes.
+    var recordID: UUID
+    var isRecipe: Bool
+    var payload: Data
+    /// The server's reason for refusing it for good. It stays here, and the rest of the queue carries on.
+    var refusal: String?
+
+    init(id: UUID, order: Int, recordID: UUID, isRecipe: Bool, payload: Data) {
+        self.id = id
+        self.order = order
+        self.recordID = recordID
+        self.isRecipe = isRecipe
+        self.payload = payload
+    }
+}
+
+/// How far this phone has read. There is only ever one.
+@Model final class SyncRecord {
+    var cursor: Int
+    var epoch: String?
+    var schema: Int
+
+    init() {
+        cursor = 0
+        schema = SyncSchema.current
+    }
+}
+
+enum JSON {
+    static func encode(_ value: some Encodable) -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        do {
+            return try encoder.encode(value)
+        } catch {
+            // Only plain text, numbers and IDs are ever encoded, so this can't fail for data a person entered.
+            preconditionFailure("Could not encode \(type(of: value)): \(error)")
+        }
+    }
+
+    static func decode<Value: Decodable>(_ type: Value.Type, from data: Data) -> Value? {
+        try? JSONDecoder().decode(type, from: data)
+    }
+}

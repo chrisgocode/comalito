@@ -1,0 +1,128 @@
+import Foundation
+import Observation
+
+/// Which library is open, and who is signed in. Signing in or out swaps the library; it never deletes one.
+@MainActor @Observable public final class Session {
+    public private(set) var library: Library
+    public private(set) var account: Account?
+    /// Nothing while signed out.
+    public private(set) var sync: SyncEngine?
+    public private(set) var memos: MemoPipeline
+    public private(set) var api: API
+
+    private let root: URL
+    private let models: MemoPipeline.Models
+    private let keychain: AccountKeychain
+
+    public convenience init(server: URL, models: MemoPipeline.Models = .onDevice) throws {
+        let root = URL.applicationSupportDirectory.appending(path: "Libraries")
+        try self.init(server: server, root: root, models: models, keychain: AccountKeychain())
+    }
+
+    init(server: URL, root: URL, models: MemoPipeline.Models, keychain: AccountKeychain) throws {
+        self.root = root
+        self.models = models
+        self.keychain = keychain
+        let account = keychain.load()
+        self.account = account
+        let api = API(baseURL: server, account: account)
+        self.api = api
+        let library = try Self.open(account, in: root)
+        self.library = library
+        memos = MemoPipeline(library: library, models: models)
+        sync = account.map { _ in SyncEngine(library: library, api: api) }
+        try library.eraseOldDeletions()
+    }
+
+    private static func open(_ account: Account?, in root: URL) throws -> Library {
+        let name = account?.userID.uuidString.lowercased() ?? "signed-out"
+        return try Library(folder: root.appending(path: name), accountID: account?.userID.uuidString.lowercased())
+    }
+
+    /// Continues interrupted recordings and syncs. Call at launch and when the app comes back.
+    public func resume() {
+        memos.resume()
+        sync?.schedule()
+    }
+
+    // MARK: - Signing in and out
+
+    public func signIn(identityToken: String, nonce: String, authorizationCode: String, name: String?) async throws {
+        try await finishSignIn(
+            api.signIn(identityToken: identityToken, nonce: nonce, authorizationCode: authorizationCode),
+            suggestedName: name
+        )
+    }
+
+    public func signInForDevelopment(name: String) async throws {
+        try await finishSignIn(api.signInForDevelopment(name: name), suggestedName: nil)
+    }
+
+    /// Apple gives the name only the first time, so keep it as a suggestion until a profile is saved.
+    public private(set) var suggestedName: String?
+
+    private func finishSignIn(_ account: Account, suggestedName: String?) throws {
+        let previous = library
+        let next = try Self.open(account, in: root)
+        // Recipes made before signing in come along. The sign-in screen says so.
+        if self.account == nil { try next.absorb(previous) }
+        try keychain.save(account)
+        self.suggestedName = suggestedName
+        show(next, account: account)
+        sync?.schedule()
+    }
+
+    /// Unsent changes stay in this account's library and are sent after signing in again.
+    public func signOut() async throws {
+        await api.signOut()
+        keychain.delete()
+        show(try Self.open(nil, in: root), account: nil)
+    }
+
+    /// Erases the account on the server. Recipes, meals and recordings stay on this iPhone.
+    public func deleteAccount() async throws {
+        try await api.deleteAccount()
+        let old = library
+        sync?.stop()
+        keychain.delete()
+        let local = try Self.open(nil, in: root)
+        try local.absorb(old)
+        show(local, account: nil)
+    }
+
+    private func show(_ library: Library, account: Account?) {
+        sync?.stop()
+        self.account = account
+        self.library = library
+        memos = MemoPipeline(library: library, models: models)
+        if account == nil {
+            sync = nil
+            api = API(baseURL: api.baseURL, account: nil)
+        } else {
+            sync = SyncEngine(library: library, api: api)
+        }
+    }
+
+    public func saveProfile(name: String, handle: String) async throws {
+        let reply = try await api.saveProfile(name: name, handle: handle)
+        guard var account else { return }
+        account.name = reply.name
+        account.handle = reply.handle
+        try keychain.save(account)
+        self.account = account
+    }
+
+    // MARK: - Photos
+
+    /// A meal's photo, from this phone or fetched once from the server.
+    public func photo(_ id: UUID, _ size: Library.PhotoSize) async -> Data? {
+        let file = library.photoURL(id, size)
+        if let data = await Self.read(file) { return data }
+        guard account != nil, let data = try? await api.data("/v1/photos/\(id)/\(size.rawValue)") else { return nil }
+        // Only a copy: if it can't be stored it is fetched again.
+        try? data.write(to: file, options: .atomic)
+        return data
+    }
+
+    @concurrent private static func read(_ file: URL) async -> Data? { try? Data(contentsOf: file) }
+}

@@ -1,0 +1,203 @@
+import Foundation
+import SwiftData
+import Testing
+
+@testable import ComalitoKit
+
+@MainActor func temporaryLibrary(account: String? = "me") throws -> Library {
+    let folder = URL.temporaryDirectory.appending(path: "ComalitoTests/\(UUID())")
+    return try Library(folder: folder, accountID: account)
+}
+
+func arroz(_ title: String = "Arroz con pollo", garlic: String = "4") -> RecipeContent {
+    RecipeContent(
+        title: title,
+        ingredients: [
+            Ingredient(
+                id: UUID(uuidString: "6F1C2B9A-5D0E-4C1B-9A57-2D1E8B7C4F10") ?? UUID(),
+                amount: garlic,
+                name: "garlic cloves"
+            )
+        ]
+    )
+}
+
+@MainActor @Suite struct LibraryTests {
+    private func serverRecipe(_ id: UUID, version: UUID, title: String, cursor: Int) throws -> Wire.PullReply {
+        let json = """
+            {"epoch":"1","cursor":\(cursor),"more":false,"items":[
+              {"kind":"version","id":"\(version)","recipeId":"\(id)","parentId":null,"schema":1,"reason":null,"createdAt":5,
+               "content":{"title":"\(title)","ingredients":[],"steps":[],"notes":"","rim":"tomato"}},
+              {"kind":"something new","id":"x"},
+              {"kind":"recipe","id":"\(id)","versionId":"\(version)","forkedRecipeId":null,"forkedVersionId":null,
+               "forkedName":null,"createdAt":5,"updatedAt":6,"deletedAt":null}]}
+            """
+        return try JSONDecoder().decode(Wire.PullReply.self, from: Data(json.utf8))
+    }
+
+    @Test func `keeps every edit with its reason`() throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        try library.saveRecipe(id, arroz(garlic: "4"))
+        try library.saveRecipe(id, arroz(garlic: "5"), reason: "Mamá said more")
+        #expect(try library.saveRecipe(id, arroz(garlic: "5"), reason: "Nothing changed") == nil)
+
+        let recipe = try #require(library.recipe(id))
+        let changes = library.changes(in: recipe)
+        #expect(changes.map(\.change.new) == ["5"])
+        #expect(changes.map(\.reason) == ["Mamá said more"])
+        #expect(library.nextBatch().ids.count == 2)
+    }
+
+    @Test func `an edit waiting to be sent is not overwritten by the server`() throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        try library.saveRecipe(id, arroz("Mine"))
+        try library.apply(serverRecipe(id, version: UUID(), title: "Theirs", cursor: 2))
+        #expect(library.recipe(id)?.title == "Mine")
+        #expect(library.cursor == 2)
+    }
+
+    @Test func `an edit that lost shows the winner and stays in reach`() throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        let mine = try #require(try library.saveRecipe(id, arroz("Mine")))
+        try library.apply(serverRecipe(id, version: UUID(), title: "Theirs", cursor: 2))
+        let sent = library.nextBatch().ids
+        try library.record(sent.map { .init(id: $0, status: .conflict, code: nil) })
+        try library.settleRecipes()
+
+        let recipe = try #require(library.recipe(id))
+        #expect(recipe.title == "Theirs")
+        #expect(recipe.conflictVersionID == mine)
+        #expect(library.version(mine)?.content.title == "Mine")
+    }
+
+    @Test func `a refused change is parked and the rest continue`() throws {
+        let library = try temporaryLibrary()
+        try library.saveRecipe(UUID(), arroz("First"))
+        try library.saveRecipe(UUID(), arroz("Second"))
+        let ids = library.nextBatch().ids
+        try library.record([.init(id: ids[0], status: .rejected, code: "invalid")])
+        #expect(library.nextBatch().ids == [ids[1]])
+        #expect(library.refusedChanges == 1)
+    }
+
+    @Test func `a restored server gets everything again`() throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        try library.saveRecipe(id, arroz(garlic: "4"))
+        try library.saveRecipe(id, arroz(garlic: "5"))
+        try library.saveMeal(UUID(), .init(recipeID: id))
+        #expect(try library.adopt(epoch: "1") == false)
+        try library.record(library.nextBatch().ids.map { .init(id: $0, status: .applied, code: nil) })
+        #expect(library.nextBatch().ids.isEmpty)
+
+        #expect(try library.adopt(epoch: "2"))
+        #expect(library.nextBatch().ids.count == 3)
+        #expect(library.cursor == 0)
+    }
+
+    @Test func `a meal and the change for next time are saved together`() throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        let cooked = try #require(try library.saveRecipe(id, arroz(garlic: "4")))
+        let meal = UUID()
+        try library.saveMeal(meal, .init(recipeID: id, stars: 4), nextTime: (arroz(garlic: "6"), "More"))
+        #expect(library.meal(meal)?.versionID == cooked)
+        #expect(library.meal(meal)?.title == "Arroz con pollo")
+        #expect(library.recipe(id)?.content.ingredients.first?.amount == "6")
+    }
+
+    @Test func `recipes made before signing in move over with their files and are sent`() throws {
+        let local = try temporaryLibrary(account: nil)
+        let account = try temporaryLibrary()
+        let id = UUID()
+        try local.saveRecipe(id, arroz(garlic: "4"))
+        try local.saveRecipe(id, arroz(garlic: "5"), reason: "More")
+        let photo = try local.addPhoto(large: Data([1]), small: Data([2]))
+        try local.saveMeal(UUID(), .init(recipeID: id, photoID: photo))
+        let memo = UUID()
+        try Data([3]).write(to: local.memoURL(memo))
+        try local.addMemo(memo, duration: 1)
+        #expect(local.nextBatch().ids.isEmpty)
+
+        try account.absorb(local)
+        let moved = try #require(account.recipe(id))
+        #expect(account.changes(in: moved).map(\.reason) == ["More"])
+        #expect(account.nextBatch().ids.count == 3)
+        #expect(account.pendingUploads().count == 2)
+        #expect(try Data(contentsOf: account.photoURL(photo, .small)) == Data([2]))
+        #expect(try Data(contentsOf: account.memoURL(memo)) == Data([3]))
+        #expect(local.recipe(id) == nil)
+        #expect(!FileManager.default.fileExists(atPath: local.memoURL(memo).path))
+    }
+
+    @Test func `a deleted recipe can come back for 30 days`() throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        try library.saveRecipe(id, arroz())
+        try library.deleteRecipe(id)
+        try library.eraseOldDeletions(now: .now.addingTimeInterval(29 * 86_400))
+        try library.restoreRecipe(id)
+        #expect(library.recipe(id)?.deletedAt == nil)
+
+        try library.deleteRecipe(id)
+        try library.eraseOldDeletions(now: .now.addingTimeInterval(31 * 86_400))
+        #expect(library.recipe(id) == nil)
+    }
+}
+
+@MainActor @Suite struct MemoPipelineTests {
+    private struct NotReady: Error {}
+
+    private func write(_ draft: RecipeDraft) -> @Sendable (Transcript) -> AsyncThrowingStream<RecipeDraft, any Error> {
+        { _ in
+            AsyncThrowingStream {
+                $0.yield(draft)
+                $0.finish()
+            }
+        }
+    }
+
+    private func settled(_ id: UUID, in library: Library, until isDone: (MemoRecord) -> Bool) async throws -> MemoRecord
+    {
+        for _ in 0..<200 {
+            if let memo = library.memo(id), isDone(memo) { return memo }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return try #require(library.memo(id))
+    }
+
+    @Test func `continues where it stopped once the speech model arrives`() async throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        try library.addMemo(id, duration: 60)
+        let draft = RecipeDraft(content: arroz())
+        MemoPipeline(library: library, models: .init(transcribe: { _ in throw NotReady() }, write: write(draft)))
+            .resume()
+        var memo = try await settled(id, in: library) { $0.problem != nil }
+        #expect((memo.stage, memo.problem) == (.recorded, .waitingForSpeechModel))
+
+        let words = Transcript(text: "four garlic cloves", language: "en")
+        MemoPipeline(library: library, models: .init(transcribe: { _ in words }, write: write(draft))).resume()
+        memo = try await settled(id, in: library) { $0.stage == .drafted }
+        #expect(memo.draft == draft)
+        #expect(memo.problem == nil)
+    }
+
+    @Test func `keeps the words when the recipe can't be written here`() async throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        try library.addMemo(id, duration: 60)
+        let words = Transcript(text: "four garlic cloves", language: "en")
+        let models = MemoPipeline.Models(
+            transcribe: { _ in words },
+            write: { _ in AsyncThrowingStream { $0.finish(throwing: RecipeWriter.Failure.unavailable) } }
+        )
+        MemoPipeline(library: library, models: models).process(id)
+        let memo = try await settled(id, in: library) { $0.problem != nil }
+        #expect((memo.stage, memo.problem) == (.transcribed, .cannotWrite))
+        #expect(memo.transcript == words)
+    }
+}
