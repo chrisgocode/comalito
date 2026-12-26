@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --env sandbox --port 8787",
+    "dev": "wrangler dev --port 8787",
     "build": "wrangler deploy --dry-run --env production --outdir dist",
-    "migrate:local": "wrangler d1 migrations apply DB --local --env sandbox",
+    "migrate:local": "wrangler d1 migrations apply DB --local",
     "migrate:sandbox": "wrangler d1 migrations apply DB --remote --env sandbox",
     "migrate:production": "wrangler d1 migrations apply DB --remote --env production",
     "deploy:sandbox": "bun run migrate:sandbox && wrangler deploy --env sandbox",

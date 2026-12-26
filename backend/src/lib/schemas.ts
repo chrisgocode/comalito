@@ -44,7 +44,7 @@ export const mealContent = z.object({
   rim: z.string().max(20),
 })
 
-const schema = z.int().min(1)
+const schema = z.int().min(1).max(CURRENT_SCHEMA)
 
 export const change = z.discriminatedUnion('type', [
   z.object({

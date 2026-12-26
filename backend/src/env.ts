@@ -7,13 +7,14 @@ export type Env = Omit<CloudflareBindings, 'AI' | 'ENVIRONMENT' | 'SYNC_EPOCH'> 
   APPLE_KEY_ID?: string
   APPLE_PRIVATE_KEY?: string
   ALERT_WEBHOOK_URL?: string
+  SUPPORT_EMAIL?: string
 }
 
 export type Job =
   | { type: 'check'; recipeId: string; pendingId: string }
-  | { type: 'delete-account'; userId: string; final: boolean }
+  | { type: 'delete-account'; userId: string }
 
 export type AppEnv = {
   Bindings: Env
-  Variables: { userId: string; sessionId: string }
+  Variables: { userId: string }
 }

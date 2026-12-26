@@ -2,7 +2,7 @@ import { jwtVerify, SignJWT } from 'jose'
 import type { Env } from '../env'
 import { ApiError } from './errors'
 
-const ACCESS_TOKEN_SECONDS = 30 * 60
+export const ACCESS_TOKEN_SECONDS = 30 * 60
 const ISSUER = 'comalito'
 
 function signingKey(env: Env): Uint8Array {
@@ -11,8 +11,8 @@ function signingKey(env: Env): Uint8Array {
   return new TextEncoder().encode(secret)
 }
 
-export async function makeAccessToken(env: Env, userId: string, sessionId: string) {
-  return new SignJWT({ sid: sessionId })
+export async function makeAccessToken(env: Env, userId: string) {
+  return new SignJWT()
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuer(ISSUER)
     .setSubject(userId)
@@ -27,8 +27,8 @@ export async function readAccessToken(env: Env, token: string) {
       issuer: ISSUER,
       algorithms: ['HS256'],
     })
-    if (typeof payload.sub !== 'string' || typeof payload.sid !== 'string') throw new Error()
-    return { userId: payload.sub, sessionId: payload.sid }
+    if (typeof payload.sub !== 'string') throw new Error('no subject')
+    return payload.sub
   } catch {
     throw new ApiError(401, 'token_expired')
   }

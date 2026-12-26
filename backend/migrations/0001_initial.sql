@@ -9,8 +9,10 @@ CREATE TABLE users (
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleting')),
   seq INTEGER NOT NULL DEFAULT 0,
   apple_refresh_token TEXT,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  deleting_at INTEGER
 ) STRICT;
+CREATE INDEX users_deleting ON users (deleting_at) WHERE deleting_at IS NOT NULL;
 
 CREATE TABLE sessions (
   id TEXT PRIMARY KEY,
@@ -79,10 +81,12 @@ CREATE TABLE photos (
   has_large INTEGER NOT NULL DEFAULT 0,
   has_small INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
+  -- When the daily cleanup first found nothing using it.
+  unused_since INTEGER,
   seq INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX photos_by_seq ON photos (user_id, seq);
-CREATE INDEX photos_by_age ON photos (created_at);
+CREATE INDEX photos_unused ON photos (unused_since) WHERE unused_since IS NOT NULL;
 
 -- What other people can see. `live_*` has passed the check; `pending_*` is waiting for it.
 CREATE TABLE publications (
@@ -91,14 +95,12 @@ CREATE TABLE publications (
   state TEXT NOT NULL CHECK (state IN ('checking', 'public', 'refused', 'private')),
   refusal TEXT,
   live_version_id TEXT,
-  live_content TEXT,
   live_changes TEXT,
   live_photo_id TEXT,
   live_crop TEXT,
   live_at INTEGER,
   pending_id TEXT,
   pending_version_id TEXT,
-  pending_content TEXT,
   pending_changes TEXT,
   pending_photo_id TEXT,
   pending_crop TEXT,
@@ -110,6 +112,7 @@ CREATE INDEX publications_by_seq ON publications (user_id, seq);
 CREATE INDEX publications_feed ON publications (user_id, live_at) WHERE live_at IS NOT NULL;
 CREATE INDEX publications_waiting ON publications (updated_at) WHERE pending_id IS NOT NULL;
 CREATE INDEX publications_by_live_photo ON publications (live_photo_id) WHERE live_photo_id IS NOT NULL;
+CREATE INDEX publications_by_pending_photo ON publications (pending_photo_id) WHERE pending_photo_id IS NOT NULL;
 
 CREATE TABLE follows (
   user_id TEXT NOT NULL,
