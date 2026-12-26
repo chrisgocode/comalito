@@ -1,0 +1,97 @@
+import SwiftUI
+
+/// Solid capsule, 54 high. One per screen.
+struct PrimaryButtonStyle: ButtonStyle {
+    var fillsWidth = true
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .type(.primaryButton)
+            .foregroundStyle(Color.onAction)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 8)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 54)
+            .background(Color.action, in: .capsule)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
+            .contentShape(.capsule)
+    }
+}
+
+/// Grey capsule, 44 high.
+struct SecondaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .type(.button)
+            .foregroundStyle(Color.ink)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .background(Color.fill, in: .capsule)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
+            .contentShape(.capsule)
+    }
+}
+
+/// On iron, 48 high. The light one is the main action there.
+struct IronButtonStyle: ButtonStyle {
+    var isMain = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .type(.button)
+            .foregroundStyle(isMain ? Color.iron : Color.onIron)
+            .padding(.horizontal, 22)
+            .frame(minHeight: 48)
+            .background(isMain ? Color.onIron : Color.ironControl, in: .capsule)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(.capsule)
+    }
+}
+
+extension ButtonStyle where Self == PrimaryButtonStyle {
+    static var primary: Self { PrimaryButtonStyle() }
+    static var primaryCompact: Self { PrimaryButtonStyle(fillsWidth: false) }
+}
+
+extension ButtonStyle where Self == SecondaryButtonStyle {
+    static var secondaryFill: Self { SecondaryButtonStyle() }
+}
+
+extension ButtonStyle where Self == IronButtonStyle {
+    static var iron: Self { IronButtonStyle() }
+    static var ironMain: Self { IronButtonStyle(isMain: true) }
+}
+
+/// A row in a list of choices, chosen one filled and ticked.
+struct ChoiceRow: View {
+    var title: LocalizedStringKey
+    var detail: LocalizedStringKey?
+    var isChosen: Bool
+    var choose: () -> Void
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(spacing: 14) {
+                Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
+                    .font(.title2)
+                    .foregroundStyle(isChosen ? Color.action : Color.secondaryInk)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).type(detail == nil ? .body : .button)
+                    if let detail { Text(detail).type(.supporting).foregroundStyle(Color.secondaryInk) }
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Color.ink)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: 54)
+            .background(isChosen ? Color.fill : .clear, in: .rect(cornerRadius: 14))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+}

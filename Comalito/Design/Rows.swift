@@ -1,0 +1,135 @@
+import SwiftUI
+
+/// An amount and a name on one baseline. A wide amount, or very large text, puts the amount above.
+struct AmountRow: View {
+    var amount: String
+    var name: String
+    /// What it was before, when it changed.
+    var note: String?
+    var isChanged = false
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize || amount.count > 11 {
+                VStack(alignment: .leading, spacing: 2) {
+                    amountText; nameAndNote
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: Space.gap) {
+                    amountText.frame(width: Space.amountColumn, alignment: .leading)
+                    nameAndNote
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel([name, amount, note].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+
+    @ViewBuilder private var amountText: some View {
+        if isChanged, let split = amount.firstIndex(of: " ") {
+            // Only the number changed, so only the number is marked.
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                patch(String(amount[..<split]))
+                Text(amount[amount.index(after: split)...]).type(.amount)
+            }
+        } else if isChanged {
+            patch(amount)
+        } else {
+            Text(amount).type(.amount)
+        }
+    }
+
+    private func patch(_ text: String) -> some View {
+        Text(text).type(.amount)
+            .foregroundStyle(Color.onMasa)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(Color.masa, in: .rect(cornerRadius: 3))
+    }
+
+    private var nameAndNote: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(name).type(.body)
+            if let note { Text(note).type(.supporting).foregroundStyle(Color.secondaryInk) }
+        }
+    }
+}
+
+/// Says what is going on and offers what to do about it.
+struct StatusBox<Actions: View>: View {
+    var icon: String
+    var title: LocalizedStringKey
+    var text: LocalizedStringKey
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: icon).font(.body.weight(.medium))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).type(.button)
+                Text(text).type(.supporting).foregroundStyle(Color.secondaryInk)
+                actions
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Color.ink)
+        .padding(14)
+        .background(Color.fill, in: .rect(cornerRadius: 14))
+    }
+}
+
+extension StatusBox where Actions == EmptyView {
+    init(icon: String, title: LocalizedStringKey, text: LocalizedStringKey) {
+        self.init(icon: icon, title: title, text: text) { EmptyView() }
+    }
+}
+
+/// A labelled row in a form: name on the left, value on the right.
+struct FormRow<Value: View>: View {
+    var title: LocalizedStringKey
+    @ViewBuilder var value: Value
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(title).type(.body).foregroundStyle(Color.secondaryInk)
+                Spacer(minLength: 8)
+                value.type(.body)
+            }
+            .frame(minHeight: 48)
+            Rectangle().fill(Color.line).frame(height: 0.5)
+        }
+        .foregroundStyle(Color.ink)
+    }
+}
+
+struct SectionTitle: View {
+    var title: LocalizedStringKey
+
+    init(_ title: LocalizedStringKey) { self.title = title }
+
+    var body: some View {
+        Text(title).type(.section).foregroundStyle(Color.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A heading, a sentence, and whatever helps next. For empty screens and problems.
+struct Message<Content: View>: View {
+    var title: LocalizedStringKey
+    var text: LocalizedStringKey
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).type(.screenTitle).accessibilityAddTraits(.isHeader)
+            Text(text).type(.supporting).foregroundStyle(Color.secondaryInk)
+            content
+        }
+        .foregroundStyle(Color.ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
