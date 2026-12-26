@@ -87,11 +87,11 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 
 **HearButton** `(text, time)`. 44 round play button, text, time. The whole row is the target. "Hear Mamá tell it, 4:12". Hidden if there is no recording; then show "from Mamá".
 
-**AmountRow** `(amount, name, note?)`. Shared baseline. If the amount is wider than its column it moves above the name.
+**AmountRow** `(amount, name, note?)`. Shared baseline. If the amount is wider than its column it moves above the name. If no ingredient has an amount, there is no amount column.
 
-**StatusBox** `(icon, title, text, actions)`. `fill`, corner 14. Publishing states and offline.
+**StatusBox** `(icon, title, text, actions)`. `fill`, corner 14. Publishing states and offline. Its buttons are `ground`, since a grey one would disappear.
 
-**Bars.** Liquid Glass on toolbars, tab bar, search and the accessory only. Titles `.inlineLarge`. Tabs: Recipes, Meals, Friends, `Tab(role: .search)`. `tabViewBottomAccessory` holds one action, Talk, on every tab. A running timer replaces it: "Arroz con pollo, step 4", then the time; tap to return. Hidden on first run. Recipe, edit and cook screens hide the tab bar.
+**Bars.** Liquid Glass on toolbars, tab bar, search and the timer bar only. Titles `.inlineLarge`. Tabs: Recipes, Meals, Friends, `Tab(role: .search)`. Above the tab bar on Recipes, Meals and Friends sits one action, Talk. A running timer replaces it: "Arroz con pollo, step 4", then the time; tap to return. It is a `safeAreaBar` on each tab's first screen, since `tabViewBottomAccessory` can't be hidden on the screens below. Not on Search, where the keyboard needs the room, nor on first run. Recipe, edit and cook screens hide the tab bar.
 
 ## Screens
 
@@ -101,7 +101,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 
 **Search.** Name, person, ingredient, notes, meal notes, and friends' recipes. A match outside the name is quoted under it.
 
-**Recipe.** Pile, "Cooked 7 times" (opens those meals), name, HearButton, publishing state if any, servings, ingredients, steps with durations as text, notes, Changes. Never cooked: no comal, the name moves to the top.
+**Recipe.** Pile, "Cooked 7 times" (opens those meals), name, HearButton, publishing state if any, servings, ingredients, steps with durations as text, notes, Changes. Never cooked: no comal, the name moves to the top. Without steps, Start cooking becomes Add a meal.
 
 **Talking.** Only the words, anchored above the flame; newest phrase in `ink`, the rest in `secondary`, older lines scrolling off the top. Nothing to tap but Pause, Done and Cancel. Cancel asks "Delete this recording?".
 
@@ -133,7 +133,7 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 - *Another step:* the running timer becomes an iron bar above the buttons. Several timers stack, soonest at the bottom.
 - The last step says "Finish" and opens Add a meal.
 
-**Add a meal.** Photo cropped for you; Adjust opens the crop. "Change for next time" opens in place: ingredient, new amount, why. One Save does both.
+**Add a meal.** Nothing is required: a photo alone is saved as Breakfast, Lunch or Dinner, by the time. Photo cropped for you; Adjust opens the crop. "Change for next time" opens in place: ingredient, new amount, why. One Save does both.
 
 **Edit recipe.** Save asks "Why did you change it?" once, and only if an amount, ingredient or step changed.
 
@@ -146,7 +146,7 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 
 **Sign in with Apple.** Asked only at Publish, Follow or Make it mine; the heading names which: "Sign in to follow Rosa Medina". Then the action finishes by itself. Use the system button.
 
-**Friends.** Newest first. Someone changed your recipe: marks at 46, two at most, whole row opens their version, no Make it mine. Their own recipe: Make it mine. Already yours: "Yours since". Offline: the last loaded recipes, with Make it mine disabled. Never show how often others cook.
+**Friends.** Newest first. Someone changed your recipe: marks at 46, two at most, whole row opens their version, no Make it mine. Their own recipe: Make it mine. Already yours: "Yours since". Offline: the last loaded recipes. Make it mine still works, and is sent later. Never show how often others cook.
 
 **Friend's recipe.** Their one published plate, no comal. After Make it mine it becomes **your copy**: your own comal, "Yours, from Rosa Medina", What you changed, Edit. It starts as Only me.
 
@@ -184,4 +184,4 @@ The app and server must keep these true: only the words are sent, never the reco
 2. Talk on every tab, in solid iron, outweighs what is on Meals and Friends.
 3. Recipe screens show five or six ingredients before scrolling, fewer with a publishing state.
 
-Drawn sizes use CSS `font-stretch: 150%` for Expanded. Icons, glass and the Apple button are stand-ins.
+Drawn sizes use CSS `font-stretch: 150%` for Expanded. Icons, glass and the Apple button are stand-ins. The food photos are CC0, from StockSnap, rawpixel and WordPress Photos.

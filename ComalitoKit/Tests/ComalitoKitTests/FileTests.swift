@@ -59,4 +59,33 @@ import UniformTypeIdentifiers
         #expect(try properties(prepared.large)[kCGImagePropertyPixelWidth] as? Int == 2048)
         #expect(try properties(prepared.small)[kCGImagePropertyPixelWidth] as? Int == 480)
     }
+
+    /// The export is how people leave, so it has to open outside the app, with what the recipe says about each photo.
+    @Test func `the export holds recipes, reasons and photos`() async throws {
+        let library = try temporaryLibrary()
+        let (kept, deleted) = (UUID(), UUID())
+        try library.saveRecipe(kept, arroz(garlic: "4"))
+        try library.saveRecipe(kept, arroz(garlic: "5"), reason: "Mamá said more")
+        try library.saveRecipe(deleted, arroz("Not this one"))
+        try library.deleteRecipe(deleted)
+        let photo = try library.addPhoto(large: Data("large".utf8), small: Data("small".utf8))
+        try library.saveMeal(UUID(), .init(recipeID: kept, title: "Arroz", photoID: photo))
+
+        let zip = try await library.export()
+        let folder = zip.deletingLastPathComponent()
+        let unzip = Process()
+        unzip.executableURL = URL(filePath: "/usr/bin/unzip")
+        unzip.arguments = ["-q", zip.path, "-d", folder.path]
+        try unzip.run()
+        unzip.waitUntilExit()
+
+        let root = folder.appending(path: "Comalito")
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "recipes.json")))
+        let everything = try #require(json as? [String: [[String: Any]]])
+        #expect(everything["recipes"]?.count == 1)
+        let changes = try #require(everything["recipes"]?.first?["changes"] as? [[String: Any]])
+        #expect(changes.map { $0["why"] as? String } == ["Mamá said more"])
+        let path = try #require(everything["meals"]?.first?["photo"] as? String)
+        #expect(try Data(contentsOf: root.appending(path: path)) == Data("large".utf8))
+    }
 }
