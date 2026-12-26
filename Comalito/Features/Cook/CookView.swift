@@ -269,10 +269,16 @@ private struct TimerBar: View {
                             )
                             .rotationEffect(.degrees(-90))
                             .background { Circle().stroke(Color.ironControl, lineWidth: 5) }
+                            .overlay {
+                                if timer.isPaused {
+                                    Image(systemName: "pause.fill").font(.system(size: 10))
+                                        .accessibilityLabel("Paused")
+                                }
+                            }
                             .frame(width: 26, height: 26)
                         VStack(alignment: .leading, spacing: 0) {
                             if showsRecipe { Text(timer.title).type(.body) }
-                            Text(step).type(showsRecipe ? .supporting : .body)
+                            Text("Step \(timer.step + 1)").type(showsRecipe ? .supporting : .body)
                         }
                         .lineLimit(1)
                         Spacer()
@@ -294,11 +300,6 @@ private struct TimerBar: View {
         }
         .foregroundStyle(Color.onIron)
         .background(Color.iron, in: .capsule)
-    }
-
-    private var step: String {
-        let step = String(localized: "Step \(timer.step + 1)")
-        return timer.isPaused ? String(localized: "\(step), paused") : step
     }
 }
 

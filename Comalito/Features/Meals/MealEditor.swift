@@ -301,6 +301,7 @@ struct MealEditor: View {
 
 private struct StarPicker: View {
     @Binding var stars: Int?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 0) {
@@ -315,6 +316,8 @@ private struct StarPicker: View {
                 .buttonStyle(.plain)
             }
         }
+        // The targets are wider than the stars, which line up with the fields above.
+        .padding(.trailing, typeSize.isAccessibilitySize ? 0 : -12)
         .sensoryFeedback(.selection, trigger: stars)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Stars")

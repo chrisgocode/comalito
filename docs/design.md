@@ -91,7 +91,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 
 **StatusBox** `(icon, title, text, actions)`. `fill`, corner 14. Publishing states and offline. Its buttons are `ground`, since a grey one would disappear.
 
-**Bars.** Liquid Glass on toolbars, tab bar, search and the timer bar only. Titles `.inlineLarge`. Tabs: Recipes, Meals, Friends, `Tab(role: .search)`. Above the tab bar on Recipes, Meals and Friends sits one action, Talk. A running timer replaces it: "Arroz con pollo, step 4", then the time; tap to return. It is a `safeAreaBar` on each tab's first screen, since `tabViewBottomAccessory` can't be hidden on the screens below. Not on Search, where the keyboard needs the room, nor on first run. Recipe, edit and cook screens hide the tab bar.
+**Bars.** Liquid Glass on toolbars, tab bar, search and the timer bar only. Titles `.inlineLarge`. Tabs: Recipes, Meals, Friends, `Tab(role: .search)`. Above the tab bar on Recipes, Meals and Friends sits one action, Talk. A running timer replaces it: "Arroz con pollo, step 4", then the time; tap to return. A finished one says Done, with Stop. A paused one is `ink`, not blue, has Stop too, and waits above Talk instead of replacing it. It is a `safeAreaBar` on each tab's first screen, since `tabViewBottomAccessory` can't be hidden on the screens below. Not on Search, where the keyboard needs the room, nor on first run. Recipe, edit and cook screens hide the tab bar.
 
 ## Screens
 
@@ -101,7 +101,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 
 **Search.** Name, person, ingredient, notes, meal notes, and friends' recipes. A match outside the name is quoted under it.
 
-**Recipe.** Pile, "Cooked 7 times" (opens those meals), name, HearButton, publishing state if any, servings, ingredients, steps with durations as text, notes, Changes. Never cooked: no comal, the name moves to the top. Without steps, Start cooking becomes Add a meal.
+**Recipe.** Pile, "Cooked 7 times" (opens those meals), name, HearButton, publishing state if any, servings, ingredients, steps with durations as text, notes, Changes. Never cooked: no comal, the name moves to the top. Without steps, Start cooking becomes Add a meal. While the pile scrolls under the bar, plain `ground` stays behind the clock and battery.
 
 **Talking.** Only the words, anchored above the flame; newest phrase in `ink`, the rest in `secondary`, older lines scrolling off the top. Nothing to tap but Pause, Done and Cancel. Cancel asks "Delete this recording?".
 
@@ -112,6 +112,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 - *Unsure:* no yellow. What is missing, the moment, "Add an amount" or "Keep “some”".
 - Answered lines collapse to a normal row with Undo until you save.
 - Save always works. Open lines are saved as shown and stay open.
+- "Keep for later" keeps the answers and edits too. So does leaving the app.
 
 **When it goes wrong**
 
@@ -130,18 +131,19 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 - *Not started:* unlit ring, Start.
 - *Running:* lit ring, Pause.
 - *Finished:* the disc turns white with an iron edge, "Done", time since; Next is replaced by "1 more minute" and "Stop". Sound and haptic repeat until Stop, also on the lock screen.
-- *Another step:* the running timer becomes an iron bar above the buttons. Several timers stack, soonest at the bottom.
+- *Another step:* the running timer becomes an iron bar above the buttons. Several timers stack, soonest at the bottom. Tapping another recipe's bar goes to that recipe. A finished one has Stop.
+- *Other servings:* "Serves 12" under the step number, whenever the amounts differ from the written ones. A timer remembers them.
 - The last step says "Finish" and opens Add a meal.
 
-**Add a meal.** Nothing is required: a photo alone is saved as Breakfast, Lunch or Dinner, by the time. Photo cropped for you; Adjust opens the crop. "Change for next time" opens in place: ingredient, new amount, why. One Save does both.
+**Add a meal.** Nothing is required: a photo alone is saved as Breakfast, Lunch or Dinner, by the time. Photo cropped for you; Adjust opens the crop. "Change for next time" opens in place: ingredient, new amount, why. One Save does both. Stars are outlined until given. Closing asks "Discard your changes?" once something was entered.
 
-**Edit recipe.** Save asks "Why did you change it?" once, and only if an amount, ingredient or step changed.
+**Edit recipe.** Save asks "Why did you change it?" once, and only if an amount, ingredient or step changed. Lines have the system's handles for moving and red buttons for removing.
 
 **Meals.** Newest meal large, then all others in three columns of 108, newest first, date under each, by month. No empty days. A plate without a photo carries the dish name. Tap opens the meal.
 
 **Who can see this.** Default Only me. The other choice is Anyone. Both lists rewrite with the choice. If there are photos, add "One photo, which you choose".
 - *Being checked:* only you see it.
-- *Public:* shown on the recipe and in your profile.
+- *Public:* shown on the recipe and in your profile. The public photo is already chosen. The button appears only when something differs, as Publish changes.
 - *Not published:* the reason, what to do, Edit and Publish.
 
 **Sign in with Apple.** Asked only at Publish, Follow or Make it mine; the heading names which: "Sign in to follow Rosa Medina". Then the action finishes by itself. Use the system button.

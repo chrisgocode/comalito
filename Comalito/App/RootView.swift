@@ -90,10 +90,14 @@ private struct CookingBar: View {
                         )
                         .type(.supporting).lineLimit(1)
                         Spacer()
-                        if timer.isPaused { Text("Paused").type(.supporting).foregroundStyle(Color.secondaryInk) }
+                        if timer.isPaused {
+                            Image(systemName: "pause.fill").font(.footnote).foregroundStyle(Color.secondaryInk)
+                                .accessibilityLabel("Paused")
+                        }
                         // Blue only while it runs.
                         TimerText(timer: timer).type(.amount)
                             .foregroundStyle(timer.isPaused || hasFinished ? Color.ink : Color.live)
+                            .fixedSize()
                     }
                     .padding(.leading, 20)
                     .padding(.trailing, timer.isPaused || hasFinished ? 4 : 20)
@@ -110,6 +114,8 @@ private struct CookingBar: View {
             .foregroundStyle(Color.ink)
             .buttonStyle(.plain)
         }
+        // One line for the name, the time and Stop. The step itself is shown at full size.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 }

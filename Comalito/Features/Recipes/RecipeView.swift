@@ -118,6 +118,9 @@ struct RecipeView: View {
         } else if let from = content.from {
             Text("from \(from)").type(.supporting).foregroundStyle(Color.secondaryInk)
                 .padding(.top, 12).padding(.bottom, 6)
+        } else {
+            // The tails of the name's letters hang below it.
+            Spacer().frame(height: 14)
         }
     }
 
