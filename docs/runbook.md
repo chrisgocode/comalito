@@ -15,7 +15,18 @@ Run the commands from `backend/`. Replace `sandbox` with `production` as needed.
 3. Set the secrets: `openssl rand -hex 32 | bunx wrangler secret put TOKEN_SECRET --env sandbox`. The optional ones are listed at the top of `wrangler.jsonc`.
 4. `bun run deploy:sandbox`
 
-`SUPPORT_EMAIL` is a public address shown on `/support` and `/privacy`. The App Store needs a way to reach you there.
+`SUPPORT_EMAIL` is a public address shown on `/support` and `/privacy`. The App Store needs a way to reach you there. Cloudflare Email Routing forwards it. The address it forwards to is set in Cloudflare only: don't write it in this repository.
+
+## TestFlight
+
+`make testflight`, from the repository root, archives a release build that uses the sandbox and uploads it. App Store Connect picks the build number.
+
+It needs, once:
+
+1. Your Apple account in Xcode, Settings, Accounts. Xcode then registers the bundle ID with Sign in with Apple and Associated Domains, and makes the certificate and profile.
+2. An app record in App Store Connect for `com.chrisgo.comalito`. Apple has no API for this step.
+
+Sandbox accounts and public recipes are separate from production and do not move over.
 
 ## Deploying and rolling back
 

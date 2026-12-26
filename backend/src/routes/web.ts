@@ -148,7 +148,7 @@ webRoutes.get('/support', pageHeaders, (c) =>
         <p>Something wrong, or a recipe that shouldn’t be public? You can report a recipe or a person from the ⋯ menu in the app.</p>
         ${contact(c)}
         <h2>Delete your account</h2>
-        <p>In the app, open Friends, then your profile, then Settings, then Delete account. Recipes on your iPhone stay there.</p>`,
+        <p>In the app, open Recipes, tap the person at the top, then Settings, then Delete account. Recipes on your iPhone stay there.</p>`,
     ),
   ),
 )

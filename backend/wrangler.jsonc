@@ -45,6 +45,7 @@
       "routes": [{ "pattern": "comalito-sandbox.chrisgo.dev", "custom_domain": true }],
       "vars": {
         "ENVIRONMENT": "sandbox",
+        "SUPPORT_EMAIL": "support@comalito.chrisgo.dev",
         "APPLE_TEAM_ID": "84GUA7PC77",
         "APPLE_BUNDLE_ID": "com.chrisgo.comalito",
         "SYNC_EPOCH": "1"
@@ -79,6 +80,7 @@
       "routes": [{ "pattern": "comalito.chrisgo.dev", "custom_domain": true }],
       "vars": {
         "ENVIRONMENT": "production",
+        "SUPPORT_EMAIL": "support@comalito.chrisgo.dev",
         "APPLE_TEAM_ID": "84GUA7PC77",
         "APPLE_BUNDLE_ID": "com.chrisgo.comalito",
         "SYNC_EPOCH": "1"
