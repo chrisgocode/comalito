@@ -28,7 +28,7 @@ Cloudflare Worker (Hono, TypeScript)
 
 ## iPhone app
 
-- `ComalitoKit` is a Swift package with no UI: quantities, scaling, recipe diffs, transcript rules, sync logic and the API client. It is tested on the Mac without a simulator. The app target holds SwiftUI, SwiftData, audio and camera code.
+- `ComalitoKit` is a Swift package with everything except UI: recipe logic, the voice pipeline, the SwiftData store, sync and the API client. It runs on macOS too, so `swift test` covers it without a simulator, including the real speech and language models. The app target holds SwiftUI, recording, camera and alarms.
 - No third-party dependencies.
 - Views read SwiftData with `@Query`. All writes go through one main-actor store, which saves the change and its outbox entry in the same transaction. A personal library is a few hundred small records, so a second background context would add risk without a visible gain.
 
@@ -52,8 +52,8 @@ If Foundation Models are unavailable, the app offers to send the **transcript** 
 | `recipe` | UUID made on the phone. Current content, current version, and where it was forked from |
 | `recipe_version` | Every saved edit, with a UUID, its parent version and an optional note about why. Powers history, restore and conflict recovery |
 | `publication` | The one version of a recipe that others can see, and its review state. Public reads use only this |
-| `meal` | One time you cooked: date, photos, rating, notes, optional recipe and its version. Always private |
-| `photo` | Immutable. A 2,048 px image and a 480 px thumbnail, with location metadata removed on the phone |
+| `meal` | One time you cooked: date, photo, stars, note, optional recipe and its version. Always private |
+| `photo` | One per meal, immutable. A 2,048 px image and a 480 px thumbnail, with location metadata removed on the phone |
 | `follow`, `block`, `report` | Social and safety |
 
 A **fork** is a new recipe that you own, copied from the published version of someone's recipe. It keeps credit and a link, survives if the original is deleted, and can show what you changed. Photos are not copied, since they belong to the author. The server checks that the source really is published and not blocked; otherwise the copy is saved without credit.
@@ -67,6 +67,7 @@ Every record carries a schema number. An app that is too old to understand a rec
 - Each recipe change names the version it was based on. If that is still current, the change becomes current. If not, the server keeps its current version, stores the incoming one in history, and the app shows a notice. A tablet that was offline for weeks can't overwrite newer work.
 - Publishing and unpublishing are separate online commands, never synced fields.
 - A change the server permanently rejects is parked with a visible "Not synced" notice. The rest of the queue carries on.
+- Meals have no version history. The most recent edit time wins.
 
 **Pull**
 - Every changed row takes its own number from a per-user counter, in the same batch as the write. This includes changes made by the server, such as a review result.
@@ -76,7 +77,7 @@ Every record carries a schema number. An app that is too old to understand a rec
 
 **Deletes** win over edits. A deleted recipe can be restored for 30 days, then its content is erased and only the tombstone stays.
 
-**Photos** upload through a background `URLSession`. At launch the app compares unconfirmed photos with running uploads and re-queues the missing ones, because a force quit cancels them and tokens expire. The file stays on the phone until the server confirms it. Stored photos are erased only after 30 days with no recipe version or meal using them.
+**Photos** upload through a background `URLSession`. At launch the app compares unconfirmed photos with running uploads and re-queues the missing ones, because a force quit cancels them and tokens expire. The file stays on the phone until the server confirms it. Stored photos are erased only after 30 days with no meal or publication using them.
 
 ## Local store
 
