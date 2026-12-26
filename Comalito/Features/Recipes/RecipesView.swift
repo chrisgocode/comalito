@@ -128,7 +128,7 @@ struct RecipeRow: View {
         let hidden: CGFloat = isLarge ? 0 : 32
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(recipe.title.keepingSmallWords).type(.dishName).lineLimit(isLarge ? nil : 2)
+                Text(dish: recipe.title).type(.dishName).lineLimit(isLarge ? nil : 2)
                 Text(detail ?? summary).type(.supporting).foregroundStyle(Color.secondaryInk).lineLimit(
                     isLarge ? nil : 2
                 )
@@ -139,6 +139,7 @@ struct RecipeRow: View {
             comal(size: size, hidden: hidden)
         }
         .frame(minHeight: 98)
+        .padding(.vertical, isLarge ? 10 : 0)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -219,8 +220,8 @@ private struct SignedOutNotice: View {
             text: "Everything is still here. Sign in to keep it the same on your other devices."
         ) {
             Button("Sign in") { model.signIn = .init(reason: .friends) }
-                .buttonStyle(.secondaryFill)
-                .padding(.leading, -18)
+                .buttonStyle(.box)
+                .padding(.top, 8)
         }
     }
 }

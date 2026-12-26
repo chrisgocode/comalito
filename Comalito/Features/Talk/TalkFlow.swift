@@ -365,7 +365,7 @@ private struct WritingView: View {
 
     @ViewBuilder private func lines(_ draft: RecipeDraft) -> some View {
         if !draft.content.title.isEmpty {
-            Text(draft.content.title.keepingSmallWords).type(.draftName).padding(.bottom, 4)
+            Text(dish: draft.content.title).type(.draftName).padding(.bottom, 4)
         }
         ForEach(draft.content.ingredients) { line in
             if let flag = draft.flags.first(where: { $0.id == line.id }), case .corrected(let old) = flag.reason {

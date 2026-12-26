@@ -73,7 +73,7 @@ private struct NewestMeal: View {
                 }
             }
             VStack(alignment: .leading, spacing: 5) {
-                Text(meal.title.keepingSmallWords).type(.draftName).multilineTextAlignment(.leading)
+                Text(dish: meal.title).type(.draftName).multilineTextAlignment(.leading)
                 if let stars = meal.stars { Stars(count: stars) }
                 if !meal.note.isEmpty { Text(meal.note).type(.supporting).multilineTextAlignment(.leading) }
             }
@@ -142,10 +142,12 @@ struct MealGrid: View {
 struct MealRow: View {
     var meal: MealRecord
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(meal.title).type(.dishName)
+                Text(dish: meal.title).type(.dishName)
                 Text(detail).type(.supporting).foregroundStyle(Color.secondaryInk).lineLimit(2)
             }
             .multilineTextAlignment(.leading)
@@ -154,6 +156,7 @@ struct MealRow: View {
         }
         .foregroundStyle(Color.ink)
         .frame(minHeight: 76)
+        .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -213,7 +216,7 @@ struct MealView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Plate(meal, diameter: 310).frame(maxWidth: .infinity).padding(.bottom, 10)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(meal.title.keepingSmallWords).type(.screenTitle).accessibilityAddTraits(.isHeader)
+                    Text(dish: meal.title).type(.screenTitle).accessibilityAddTraits(.isHeader)
                     Text(meal.cookedAt.formatted(date: .complete, time: .omitted))
                         .type(.supporting).foregroundStyle(Color.secondaryInk)
                 }
@@ -236,15 +239,15 @@ struct MealView: View {
                 Menu("More", systemImage: "ellipsis") {
                     Button("Delete", systemImage: "trash", role: .destructive) { isDeleting = true }
                 }
+                .confirmationDialog("Delete this meal?", isPresented: $isDeleting, titleVisibility: .visible) {
+                    Button("Delete meal", role: .destructive) {
+                        if model.save({ try model.library.deleteMeal(meal.id) }) { dismiss() }
+                    }
+                } message: {
+                    Text("Its photo is deleted too. The recipe stays.")
+                }
             }
         }
         .sheet(isPresented: $isEditing) { MealEditor(meal: meal, recipe: nil) }
-        .confirmationDialog("Delete this meal?", isPresented: $isDeleting, titleVisibility: .visible) {
-            Button("Delete meal", role: .destructive) {
-                if model.save({ try model.library.deleteMeal(meal.id) }) { dismiss() }
-            }
-        } message: {
-            Text("Its photo is deleted too. The recipe stays.")
-        }
     }
 }

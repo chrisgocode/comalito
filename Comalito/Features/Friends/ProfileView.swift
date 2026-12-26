@@ -54,26 +54,29 @@ struct ProfileView: View {
                         Button("Report \(person.name)", systemImage: "flag", role: .destructive) { isReporting = true }
                         Button("Block \(person.name)", systemImage: "nosign", role: .destructive) { isBlocking = true }
                     }
+                    .confirmationDialog(
+                        "Block \(profile?.person.name ?? "")?",
+                        isPresented: $isBlocking,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Block", role: .destructive) {
+                            Task {
+                                do {
+                                    try await model.session.api.setBlocked(personID, true)
+                                    dismiss()
+                                } catch {
+                                    model.problem = "That didn’t work. Check your connection and try again."
+                                }
+                            }
+                        }
+                    } message: {
+                        Text("You won’t see each other’s recipes or profiles. Recipes you already made yours stay.")
+                    }
                 }
             }
         }
         .task { await load() }
         .sheet(isPresented: $isReporting) { if let person = profile?.person { ReportView(person: person) } }
-        .confirmationDialog("Block \(profile?.person.name ?? "")?", isPresented: $isBlocking, titleVisibility: .visible)
-        {
-            Button("Block", role: .destructive) {
-                Task {
-                    do {
-                        try await model.session.api.setBlocked(personID, true)
-                        dismiss()
-                    } catch {
-                        model.problem = "That didn’t work. Check your connection and try again."
-                    }
-                }
-            }
-        } message: {
-            Text("You won’t see each other’s recipes or profiles. Recipes you already made yours stay.")
-        }
     }
 
     private func load() async {
@@ -187,7 +190,7 @@ struct OwnProfileView: View {
         ForEach(shared) { recipe in
             NavigationLink(value: recipe) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(recipe.title.keepingSmallWords).type(.dishName)
+                    Text(dish: recipe.title).type(.dishName)
                     Text(recipe.publication.summary).type(.supporting).foregroundStyle(Color.secondaryInk)
                 }
                 .multilineTextAlignment(.leading)
@@ -217,12 +220,24 @@ struct LinkRow: View {
     var value = ""
     var icon: String? = "chevron.forward"
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Text(title).type(.body)
-                Spacer(minLength: 12)
-                Text(value).type(.body).foregroundStyle(Color.secondaryInk).lineLimit(1)
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).type(.body)
+                        if !value.isEmpty { Text(value).type(.supporting).foregroundStyle(Color.secondaryInk) }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(.vertical, 8)
+                    Spacer(minLength: 12)
+                } else {
+                    Text(title).type(.body)
+                    Spacer(minLength: 12)
+                    Text(value).type(.body).foregroundStyle(Color.secondaryInk).lineLimit(1)
+                }
                 if let icon { Image(systemName: icon).font(.footnote.weight(.semibold)) }
             }
             .frame(minHeight: 48)

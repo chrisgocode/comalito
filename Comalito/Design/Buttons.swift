@@ -67,15 +67,16 @@ extension ButtonStyle where Self == IronButtonStyle {
 
 /// Save in a toolbar, solid so it stands out from Close.
 struct SaveButton: View {
+    var title: LocalizedStringKey = "Save"
     var action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button(action: action) {
-            Text("Save").fontWeight(.semibold).foregroundStyle(isEnabled ? Color.onAction : Color.secondaryInk)
+            Text(title).fontWeight(.semibold).foregroundStyle(isEnabled ? Color.onAction : Color.secondaryInk)
         }
         .buttonStyle(.glassProminent)
-        .tint(Color.action)
+        .tint(isEnabled ? Color.action : Color.fill)
     }
 }
 
@@ -108,4 +109,18 @@ struct ChoiceRow: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
+}
+
+/// On a grey box, where a grey button would disappear.
+struct BoxButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.type(.button).foregroundStyle(Color.ink)
+            .padding(.horizontal, 18).frame(minHeight: 44)
+            .background(Color.ground, in: .capsule)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+extension ButtonStyle where Self == BoxButtonStyle {
+    static var box: Self { BoxButtonStyle() }
 }

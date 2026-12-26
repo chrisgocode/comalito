@@ -16,6 +16,7 @@ struct AmountRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     amountText; nameAndNote
                 }
+                .padding(.vertical, 8)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: Space.gap) {
                     amountText.frame(width: Space.amountColumn, alignment: .leading)

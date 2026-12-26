@@ -317,7 +317,7 @@ struct LineEditor: View {
             .background(Color.ground)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { finish() }.fontWeight(.semibold) }
+                ToolbarItem(placement: .confirmationAction) { SaveButton(title: "Done") { finish() } }
             }
         }
         .presentationDetents([.medium])

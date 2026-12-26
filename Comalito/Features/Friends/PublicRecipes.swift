@@ -70,7 +70,7 @@ struct PublicRecipeRow: View {
                 NavigationLink(value: recipe) {
                     VStack(alignment: .leading, spacing: 5) {
                         if showsAuthor { Text(recipe.author.name).type(.supporting).fontWeight(.semibold) }
-                        Text(recipe.content.title.keepingSmallWords).type(.draftName)
+                        Text(dish: recipe.content.title).type(.draftName)
                         Text(ingredients).type(.supporting).lineLimit(2)
                     }
                     .multilineTextAlignment(.leading)

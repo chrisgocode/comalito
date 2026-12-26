@@ -82,13 +82,6 @@ struct RecipeView: View {
             case .check(let memo): NavigationStack { DraftView(memo: memo) }
             }
         }
-        .confirmationDialog("Delete \(recipe.title)?", isPresented: $isDeleting, titleVisibility: .visible) {
-            Button("Delete recipe", role: .destructive) {
-                if model.save({ try model.library.deleteRecipe(recipe.id) }) { dismiss() }
-            }
-        } message: {
-            Text("You can put it back for 30 days. The meals you cooked stay.")
-        }
         .task(id: recipe.versionID) { changes = model.library.changes(in: recipe) }
         .task { try? model.library.markOpened(recipe.id) }
     }
@@ -96,7 +89,7 @@ struct RecipeView: View {
     // MARK: - Header
 
     @ViewBuilder private func header(_ content: RecipeContent) -> some View {
-        let name = Text(content.title.keepingSmallWords)
+        let name = Text(dish: content.title)
             .type(.recipeName)
             .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
             .minimumScaleFactor(0.7)
@@ -149,7 +142,7 @@ struct RecipeView: View {
             StatusBox(
                 icon: "arrow.down.circle",
                 title: "Update Comalito to edit this",
-                text: "It was saved by a newer version of the app."
+                text: "It was saved by a newer Comalito."
             )
         }
         if let id = recipe.conflictVersionID, let mine = model.library.version(id) {
@@ -158,19 +151,22 @@ struct RecipeView: View {
                 title: "Changed on two devices",
                 text: "This is the one that was saved first. The other is kept."
             ) {
-                HStack {
+                let layout =
+                    typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                layout {
                     Button("Use the other") {
                         model.save { try model.library.saveRecipe(recipe.id, mine.content, reason: mine.reason) }
                     }
                     Button("Keep this") { model.save { try model.library.dismissConflict(recipe.id) } }
                 }
-                .buttonStyle(.secondaryFill)
+                .buttonStyle(.box)
                 .padding(.top, 8)
             }
         }
         if let memo, let count = memo.draft?.flags.count, count > 0 {
             StatusBox(icon: "text.badge.checkmark", title: "\(count.lines) to check", text: "From the recording.") {
-                Button("Check") { sheet = .check(memo) }.buttonStyle(.secondaryFill).padding(.top, 8)
+                Button("Check") { sheet = .check(memo) }.buttonStyle(.box).padding(.top, 8)
             }
         }
         PublicationBox(recipe: recipe, edit: { sheet = .edit }, publish: { sheet = .visibility })
@@ -206,6 +202,13 @@ struct RecipeView: View {
                 Button("Who can see this", systemImage: "eye") { sheet = .visibility }
                 Divider()
                 Button("Delete", systemImage: "trash", role: .destructive) { isDeleting = true }
+            }
+            .confirmationDialog("Delete \(recipe.title)?", isPresented: $isDeleting, titleVisibility: .visible) {
+                Button("Delete recipe", role: .destructive) {
+                    if model.save({ try model.library.deleteRecipe(recipe.id) }) { dismiss() }
+                }
+            } message: {
+                Text("You can put it back for 30 days. The meals you cooked stay.")
             }
         }
     }

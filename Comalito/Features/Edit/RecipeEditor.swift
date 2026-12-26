@@ -38,7 +38,7 @@ struct RecipeEditor: View {
                         }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).fontWeight(.semibold).disabled(
+                    SaveButton(action: save).disabled(
                         content.title.trimmingCharacters(in: .whitespaces).isEmpty
                     )
                 }
@@ -96,6 +96,7 @@ struct RecipeForm: View {
     private enum Field: Hashable { case title, from, amount(UUID), name(UUID), step(UUID), notes }
 
     @FocusState private var focus: Field?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         List {
@@ -188,27 +189,35 @@ struct RecipeForm: View {
         } label: {
             Plate(rim: content.rim, diameter: 30).frame(minHeight: 44)
         }
-        .accessibilityLabel("Plate colour")
+        .accessibilityLabel("Plate color")
         .accessibilityValue(Text(content.rim.name))
     }
 
     private func ingredient(_ line: Binding<Ingredient>) -> some View {
         let change = changes.first { $0.id == line.wrappedValue.id && $0.old != nil && $0.new != nil }
+        let isLarge = typeSize.isAccessibilitySize
+        let fields =
+            isLarge
+            ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(alignment: .top, spacing: 6))
         return HStack(alignment: .top, spacing: 6) {
-            TextField("Amount", text: line.amount, prompt: .hint("Amount"))
-                .type(.amount)
-                .focused($focus, equals: .amount(line.wrappedValue.id))
-                .submitLabel(.next)
-                .onSubmit { focus = .name(line.wrappedValue.id) }
+            fields {
+                TextField("Amount", text: line.amount, prompt: .hint("Amount"))
+                    .type(.amount)
+                    .focused($focus, equals: .amount(line.wrappedValue.id))
+                    .submitLabel(.next)
+                    .onSubmit { focus = .name(line.wrappedValue.id) }
+                    .field()
+                    .frame(width: isLarge ? nil : 112)
+                VStack(alignment: .leading, spacing: 2) {
+                    TextField("Ingredient", text: line.name, prompt: .hint("Ingredient"), axis: .vertical)
+                        .type(.body)
+                        .focused($focus, equals: .name(line.wrappedValue.id))
+                    if let old = change?.old {
+                        Text("Was \(old)").type(.supporting).foregroundStyle(Color.secondaryInk)
+                    }
+                }
                 .field()
-                .frame(width: 112)
-            VStack(alignment: .leading, spacing: 2) {
-                TextField("Ingredient", text: line.name, prompt: .hint("Ingredient"), axis: .vertical)
-                    .type(.body)
-                    .focused($focus, equals: .name(line.wrappedValue.id))
-                if let old = change?.old { Text("Was \(old)").type(.supporting).foregroundStyle(Color.secondaryInk) }
             }
-            .field()
             handle
         }
     }

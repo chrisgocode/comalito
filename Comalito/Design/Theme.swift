@@ -164,12 +164,15 @@ extension String {
     var keepingAmounts: String { replacing(#/(\d)\s/#) { "\($0.1)\u{00A0}" } }
 
     /// Keeps small Spanish words with the word after them: "Salsa verde / de molcajete".
-    var keepingSmallWords: String {
+    fileprivate var keepingSmallWords: String {
         replacing(#/\b(de|del|con|la|las|los|el|y|a|al)\s/#.ignoresCase()) { "\($0.1)\u{00A0}" }
     }
 }
 
 extension Text {
+    /// A dish's name, broken well across lines and still read and found as it was written.
+    init(dish name: String) { self = Text(name.keepingSmallWords).accessibilityLabel(name) }
+
     /// A field's example text. The system's own is too faint to read in a kitchen.
     static func hint(_ text: LocalizedStringKey) -> Text { Text(text).foregroundStyle(Color.secondaryInk) }
 }

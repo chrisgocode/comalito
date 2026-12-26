@@ -143,7 +143,7 @@ private struct ChangedYours: View {
                 Text("\(Text(recipe.author.name).fontWeight(.semibold).foregroundStyle(Color.ink)) changed your recipe")
                     .foregroundStyle(Color.secondaryInk)
                     .type(.supporting)
-                Text(recipe.content.title.keepingSmallWords).type(.draftName)
+                Text(dish: recipe.content.title).type(.draftName)
                 if typeSize.isAccessibilitySize || changes.prefix(2).contains(where: \.isWording) {
                     ForEach(changes.prefix(2)) { change in
                         ChangeRow(name: change.name, old: change.old, new: change.new, isStep: change.isStep)

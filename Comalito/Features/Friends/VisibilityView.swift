@@ -25,7 +25,7 @@ struct VisibilityView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(recipe.title.keepingSmallWords).type(.draftName).padding(.bottom, 14)
+                    Text(dish: recipe.title).type(.draftName).padding(.bottom, 14)
                     ChoiceRow(title: "Only me", isChosen: !isForAnyone) { isForAnyone = false }
                     ChoiceRow(title: "Anyone", detail: "Including people you don’t know", isChosen: isForAnyone) {
                         isForAnyone = true
@@ -188,7 +188,7 @@ struct PublicationBox: View {
         case .isPublic:
             StatusBox(icon: "globe", title: "Public", text: publicText) {
                 if hasNewer {
-                    Button("Publish changes", action: publish).buttonStyle(BoxButtonStyle()).padding(.top, 8)
+                    Button("Publish changes", action: publish).buttonStyle(.box).padding(.top, 8)
                 }
             }
         case .hidden:
@@ -203,7 +203,7 @@ struct PublicationBox: View {
                     Button("Edit", action: edit)
                     Button("Publish", action: publish)
                 }
-                .buttonStyle(BoxButtonStyle())
+                .buttonStyle(.box)
                 .padding(.top, 8)
             }
         }
@@ -223,15 +223,5 @@ struct PublicationBox: View {
         case "unsafe_text": "Some of the words can’t be public. Change them, then publish again."
         default: "Something in it can’t be public. Change it, then publish again."
         }
-    }
-}
-
-/// On a grey box, where a grey button would disappear.
-private struct BoxButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.type(.button).foregroundStyle(Color.ink)
-            .padding(.horizontal, 18).frame(minHeight: 44)
-            .background(Color.ground, in: .capsule)
-            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }

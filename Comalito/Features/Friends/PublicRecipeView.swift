@@ -39,7 +39,7 @@ struct PublicRecipeView: View {
                 } else {
                     authorLink
                 }
-                Text(recipe.content.title.keepingSmallWords)
+                Text(dish: recipe.content.title)
                     .type(.recipeName)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                     .minimumScaleFactor(0.7)
@@ -61,11 +61,6 @@ struct PublicRecipeView: View {
         .safeAreaBar(edge: .bottom) { action.padding(.horizontal, Space.margin).padding(.bottom, 4) }
         .toolbar { toolbar }
         .sheet(isPresented: $isReporting) { ReportView(person: author, recipe: recipe) }
-        .confirmationDialog("Block \(author.name)?", isPresented: $isBlocking, titleVisibility: .visible) {
-            Button("Block", role: .destructive, action: block)
-        } message: {
-            Text("You won’t see each other’s recipes or profiles. Recipes you already made yours stay.")
-        }
     }
 
     private var authorLink: some View {
@@ -127,6 +122,11 @@ struct PublicRecipeView: View {
                     Button("Block \(author.name)", systemImage: "nosign", role: .destructive) {
                         model.signedIn(for: .friends) { isBlocking = true }
                     }
+                }
+                .confirmationDialog("Block \(author.name)?", isPresented: $isBlocking, titleVisibility: .visible) {
+                    Button("Block", role: .destructive, action: block)
+                } message: {
+                    Text("You won’t see each other’s recipes or profiles. Recipes you already made yours stay.")
                 }
             }
         }

@@ -39,6 +39,11 @@ struct SettingsView: View {
                     } label: {
                         LinkRow(title: "Sign out", icon: nil)
                     }.buttonStyle(.plain)
+                        .confirmationDialog("Sign out?", isPresented: $isSigningOut, titleVisibility: .visible) {
+                            Button("Sign out") { signOut() }
+                        } message: {
+                            Text("Your recipes are put away until you sign in again.")
+                        }
                 }
                 SectionTitle("Your data").padding(.top, 28)
                 Button(action: makeExport) {
@@ -78,18 +83,6 @@ struct SettingsView: View {
         .overlay { if isWorking { ProgressView() } }
         .sheet(item: $export) { export in ShareSheet(url: export.url) }
         .sheet(isPresented: $isEditingProfile) { NavigationStack { ProfileEditor { isEditingProfile = false } } }
-        .confirmationDialog("Sign out?", isPresented: $isSigningOut, titleVisibility: .visible) {
-            Button("Sign out") { signOut() }
-        } message: {
-            Text("Your recipes leave this screen and come back when you sign in again.")
-        }
-        .confirmationDialog("Delete your account?", isPresented: $isDeleting, titleVisibility: .visible) {
-            Button("Delete account", role: .destructive) { delete() }
-        } message: {
-            Text(
-                "Your name, handle and public recipes are deleted for good. Your recipes, meals and recordings stay on this iPhone, but no longer on your other devices."
-            )
-        }
     }
 
     private func row(_ title: LocalizedStringKey, value: String = "", action: @escaping () -> Void) -> some View {
@@ -99,6 +92,13 @@ struct SettingsView: View {
     private var deleteAccount: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button("Delete account") { isDeleting = true }
+                .confirmationDialog("Delete your account?", isPresented: $isDeleting, titleVisibility: .visible) {
+                    Button("Delete account", role: .destructive) { delete() }
+                } message: {
+                    Text(
+                        "Your name, handle and public recipes are deleted for good. Your recipes, meals and recordings stay on this iPhone, but no longer on your other devices."
+                    )
+                }
                 .type(.body).foregroundStyle(Color.destructive).frame(minHeight: 48)
             Text(
                 "Deletes your name, handle and public recipes. Your recipes, meals and recordings stay on this iPhone."
@@ -227,6 +227,17 @@ private struct RecordingsView: View {
                         Spacer(minLength: 8)
                         Button("Delete", systemImage: "trash") { deleting = memo }
                             .labelStyle(.iconOnly).foregroundStyle(Color.destructive).frame(width: 44, height: 44)
+                            .confirmationDialog(
+                                "Delete this recording?",
+                                isPresented: Binding(get: { deleting == memo }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible
+                            ) {
+                                Button("Delete recording", role: .destructive) {
+                                    model.save { try model.session.memos.discard(memo.id) }
+                                }
+                            } message: {
+                                Text("The recipe stays. The recording can’t be brought back.")
+                            }
                     }
                 }
             }
@@ -236,16 +247,6 @@ private struct RecordingsView: View {
         .background(Color.ground)
         .navigationTitle("Recordings")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(
-            "Delete this recording?",
-            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-            titleVisibility: .visible,
-            presenting: deleting
-        ) { memo in
-            Button("Delete recording", role: .destructive) { model.save { try model.session.memos.discard(memo.id) } }
-        } message: { _ in
-            Text("The recipe stays. The recording can’t be brought back.")
-        }
     }
 
     private func title(_ memo: MemoRecord) -> String {

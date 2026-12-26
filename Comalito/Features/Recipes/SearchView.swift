@@ -31,7 +31,6 @@ struct SearchView: View {
                 .padding(.horizontal, Space.margin)
                 .padding(.vertical, 8)
             }
-            .talkBar()
             .background(Color.ground)
             .navigationTitle("Search")
             .toolbarTitleDisplayMode(.inlineLarge)
@@ -78,7 +77,7 @@ struct SearchView: View {
             ForEach(friends) { recipe in
                 NavigationLink(value: recipe) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(recipe.content.title).type(.dishName)
+                        Text(dish: recipe.content.title).type(.dishName)
                         Text(recipe.author.name).type(.supporting).foregroundStyle(Color.secondaryInk)
                     }
                     .foregroundStyle(Color.ink)

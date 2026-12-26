@@ -338,11 +338,10 @@ private struct CropView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
+                    SaveButton(title: "Done") {
                         crop = draft
                         dismiss()
                     }
-                    .fontWeight(.semibold)
                 }
             }
         }
