@@ -1,0 +1,247 @@
+import ComalitoKit
+import SwiftData
+import SwiftUI
+
+struct SettingsView: View {
+    /// Whether words go to the server without asking, on phones that can't write recipes themselves.
+    static let alwaysSendsWords = "alwaysSendsWords"
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @AppStorage(alwaysSendsWords) private var alwaysSends = false
+    @Query(sort: \MemoRecord.createdAt, order: .reverse) private var memos: [MemoRecord]
+    @State private var export: Export?
+    @State private var isExporting = false
+    @State private var isEditingProfile = false
+    @State private var isSigningOut = false
+    @State private var isDeleting = false
+    @State private var isWorking = false
+
+    private struct Export: Identifiable {
+        var url: URL
+        var id: URL { url }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let account = model.session.account {
+                    SectionTitle("Account").padding(.top, 8)
+                    row("Name and handle", value: account.handle.map { "@\($0)" } ?? "") { isEditingProfile = true }
+                    NavigationLink {
+                        BlockedView()
+                    } label: {
+                        LinkRow(title: "Blocked people")
+                    }.buttonStyle(.plain)
+                    row("Sign out") { isSigningOut = true }
+                }
+                SectionTitle("Your data").padding(.top, 28)
+                Button(action: makeExport) {
+                    LinkRow(title: "Export everything", value: isExporting ? String(localized: "Preparing") : "")
+                }
+                .buttonStyle(.plain).disabled(isExporting)
+                NavigationLink {
+                    RecordingsView()
+                } label: {
+                    LinkRow(title: "Recordings", value: recordingsSize)
+                }.buttonStyle(.plain)
+                FormRow(title: "Send words to the server") {
+                    Menu(alwaysSends ? "Always" : "Ask each time") {
+                        Button("Ask each time") { alwaysSends = false }
+                        Button("Always") { alwaysSends = true }
+                    }
+                    .foregroundStyle(Color.ink)
+                }
+                Text("Only used if this iPhone can’t write a recipe by itself. Recordings are never sent.")
+                    .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 8)
+                SectionTitle("Contact").padding(.top, 28)
+                row("Write to us") { openURL(model.session.api.baseURL.appending(path: "support")) }
+                row("Privacy") { openURL(model.session.api.baseURL.appending(path: "privacy")) }
+                if model.session.account != nil { deleteAccount }
+            }
+            .foregroundStyle(Color.ink)
+            .padding(.horizontal, Space.margin)
+            .padding(.bottom, 32)
+        }
+        .background(Color.ground)
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .disabled(isWorking)
+        .overlay { if isWorking { ProgressView() } }
+        .sheet(item: $export) { export in ShareSheet(url: export.url) }
+        .sheet(isPresented: $isEditingProfile) { NavigationStack { ProfileEditor { isEditingProfile = false } } }
+        .confirmationDialog("Sign out?", isPresented: $isSigningOut, titleVisibility: .visible) {
+            Button("Sign out") { signOut() }
+        } message: {
+            Text("Your recipes leave this screen and come back when you sign in again.")
+        }
+        .confirmationDialog("Delete your account?", isPresented: $isDeleting, titleVisibility: .visible) {
+            Button("Delete account", role: .destructive) { delete() }
+        } message: {
+            Text(
+                "Your name, handle and public recipes are deleted for good. Your recipes, meals and recordings stay on this iPhone, but no longer on your other devices."
+            )
+        }
+    }
+
+    private func row(_ title: LocalizedStringKey, value: String = "", action: @escaping () -> Void) -> some View {
+        Button(action: action) { LinkRow(title: title, value: value) }.buttonStyle(.plain)
+    }
+
+    private var deleteAccount: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button("Delete account") { isDeleting = true }
+                .type(.body).foregroundStyle(Color.destructive).frame(minHeight: 48)
+            Text(
+                "Deletes your name, handle and public recipes. Your recipes, meals and recordings stay on this iPhone."
+            )
+            .type(.supporting).foregroundStyle(Color.secondaryInk)
+        }
+        .padding(.top, 28)
+    }
+
+    private var recordingsSize: String {
+        memos.reduce(0) { $0 + model.library.memoSize($1.id) }.formatted(.byteCount(style: .file))
+    }
+
+    private func makeExport() {
+        isExporting = true
+        Task {
+            defer { isExporting = false }
+            do {
+                export = Export(url: try await model.library.export())
+            } catch {
+                model.problem = "The export couldn’t be made. Your iPhone may be out of space."
+            }
+        }
+    }
+
+    private func signOut() {
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            do {
+                try await model.session.signOut()
+                model.libraryChanged()
+            } catch {
+                model.problem = "Couldn’t sign out. Restart Comalito and try again."
+            }
+        }
+    }
+
+    private func delete() {
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            do {
+                try await model.session.deleteAccount()
+                model.libraryChanged()
+            } catch {
+                model.problem = "Your account wasn’t deleted. Check your connection and try again."
+            }
+        }
+    }
+}
+
+extension Library {
+    func memoSize(_ id: UUID) -> Int { (try? memoURL(id).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
+}
+
+/// The system share sheet, for a file that has to be made first.
+private struct ShareSheet: UIViewControllerRepresentable {
+    var url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private struct BlockedView: View {
+    @Environment(AppModel.self) private var model
+    @State private var people: [Person]?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let people {
+                    if people.isEmpty {
+                        Message(title: "Nobody", text: "People you block can’t see your recipes or profile.") {}
+                    }
+                    ForEach(people) { person in
+                        FormRow(title: "\(person.name)") { Button("Unblock") { unblock(person) }.fontWeight(.semibold) }
+                    }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
+                }
+            }
+            .padding(.horizontal, Space.margin)
+        }
+        .background(Color.ground)
+        .navigationTitle("Blocked people")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            do {
+                people = try await model.session.api.blocked()
+            } catch {
+                if !Task.isCancelled { model.problem = "Couldn’t load this. Check your connection." }
+            }
+        }
+    }
+
+    private func unblock(_ person: Person) {
+        Task {
+            do {
+                try await model.session.api.setBlocked(person.id, false)
+                people?.removeAll { $0.id == person.id }
+            } catch {
+                model.problem = "That didn’t work. Check your connection and try again."
+            }
+        }
+    }
+}
+
+private struct RecordingsView: View {
+    @Environment(AppModel.self) private var model
+    @Query(sort: \MemoRecord.createdAt, order: .reverse) private var memos: [MemoRecord]
+    @State private var deleting: MemoRecord?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                Text("Recordings are only on this iPhone and in its backups.")
+                    .type(.supporting).foregroundStyle(Color.secondaryInk)
+                ForEach(memos) { memo in
+                    HStack {
+                        HearButton(text: title(memo) + ",", time: memo.duration, url: model.library.memoURL(memo.id))
+                        Spacer(minLength: 8)
+                        Button("Delete", systemImage: "trash") { deleting = memo }
+                            .labelStyle(.iconOnly).foregroundStyle(Color.destructive).frame(width: 44, height: 44)
+                    }
+                }
+            }
+            .foregroundStyle(Color.ink)
+            .padding(.horizontal, Space.margin)
+        }
+        .background(Color.ground)
+        .navigationTitle("Recordings")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(
+            "Delete this recording?",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible,
+            presenting: deleting
+        ) { memo in
+            Button("Delete recording", role: .destructive) { model.save { try model.session.memos.discard(memo.id) } }
+        } message: { _ in
+            Text("The recipe stays. The recording can’t be brought back.")
+        }
+    }
+
+    private func title(_ memo: MemoRecord) -> String {
+        memo.recipeID.flatMap { model.library.recipe($0)?.title } ?? memo.draft?.content.title.nonEmptyTitle
+            ?? memo.createdAt.formatted(date: .abbreviated, time: .omitted)
+    }
+}
