@@ -199,6 +199,7 @@ struct FindPeopleView: View {
     @State private var text = ""
     @State private var people: [Person] = []
     @State private var state = Search.idle
+    @FocusState private var isSearching: Bool
 
     private enum Search { case idle, searching, done, failed }
 
@@ -217,6 +218,8 @@ struct FindPeopleView: View {
             .navigationDestination(for: Destination.self) { $0.screen }
             .navigationDestination(for: PublicRecipe.self) { PublicRecipeView(recipe: $0) }
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name or @handle")
+            .searchFocused($isSearching)
+            .onAppear { isSearching = people.isEmpty }
             .textInputAutocapitalization(.never)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }

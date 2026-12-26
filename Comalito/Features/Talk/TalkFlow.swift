@@ -104,8 +104,11 @@ private struct TalkingView: View {
                         "The first \(recorder.length.clock) is saved. Keep talking from where you were, or write the recipe from what you have."
                 ) {}
                 if let transcript = recorder.transcript {
-                    Text(verbatim: "…" + transcript.words.suffix(18).map(\.text).joined(separator: " "))
-                        .type(.transcript).foregroundStyle(Color.secondaryInk)
+                    Text(
+                        verbatim: (transcript.words.count > 18 ? "…" : "")
+                            + transcript.words.suffix(18).map(\.text).joined(separator: " ")
+                    )
+                    .type(.transcript).foregroundStyle(Color.secondaryInk)
                 }
             }
             .padding(Space.margin)

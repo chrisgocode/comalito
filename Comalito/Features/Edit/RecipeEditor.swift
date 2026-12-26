@@ -199,7 +199,7 @@ struct RecipeForm: View {
                     .submitLabel(.next)
                     .onSubmit { focus = .name(line.wrappedValue.id) }
                     .field()
-                    .frame(width: isLarge ? nil : 96)
+                    .frame(width: isLarge ? nil : 108)
                 VStack(alignment: .leading, spacing: 2) {
                     TextField("Ingredient", text: line.name, prompt: .hint("Ingredient"), axis: .vertical)
                         .type(.body)

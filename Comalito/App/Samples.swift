@@ -66,6 +66,10 @@
                         if UserDefaults.standard.bool(forKey: "cannotWrite") {
                             return continuation.finish(throwing: CocoaError(.featureUnsupported))
                         }
+                        if UserDefaults.standard.bool(forKey: "nothingHeard") {
+                            continuation.yield(RecipeDraft(content: RecipeContent()))
+                            return continuation.finish()
+                        }
                         for count in 0...(lines + whole.content.steps.count) {
                             var part = whole
                             part.content.ingredients = Array(whole.content.ingredients.prefix(count))
