@@ -252,8 +252,12 @@ struct RecipeForm: View {
     }
 
     private func add(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label(title, systemImage: "plus").type(.button).frame(minHeight: 44) }
-            .buttonStyle(.plain)
+        Button(action: action) {
+            Label(title, systemImage: "plus").type(.button)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 }
 

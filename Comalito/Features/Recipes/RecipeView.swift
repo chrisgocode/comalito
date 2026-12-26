@@ -45,7 +45,9 @@ struct RecipeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header(content)
                 VStack(alignment: .leading, spacing: 14) {
-                    if meals.isEmpty { Text("Not cooked yet").type(.supporting).foregroundStyle(Color.secondaryInk) }
+                    if meals.isEmpty {
+                        Text("Not cooked yet").type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 4)
+                    }
                     notices
                 }
                 RecipeBody(content: content, servings: $servings, changes: changes)
@@ -61,11 +63,15 @@ struct RecipeView: View {
             isNameHidden = isPast
         }
         .safeAreaBar(edge: .bottom) {
-            Button("Start cooking") {
-                model.cooking = .init(recipeID: recipe.id, servings: servings)
+            Group {
+                // Without steps there is nothing to walk through.
+                if content.steps.isEmpty {
+                    Button("Add a meal") { sheet = .meal }
+                } else {
+                    Button("Start cooking") { model.cooking = .init(recipeID: recipe.id, servings: servings) }
+                }
             }
             .buttonStyle(.primary)
-            .disabled(content.steps.isEmpty && content.ingredients.isEmpty)
             .padding(.horizontal, Space.margin)
             .padding(.bottom, 4)
         }
@@ -234,7 +240,8 @@ struct RecipeBody: View {
                     amount: Amount.display(line.amount, scaledBy: factor),
                     name: line.name,
                     note: change?.note,
-                    isChanged: change?.change.old != nil
+                    isChanged: change?.change.old != nil,
+                    hasColumn: content.ingredients.contains { !$0.amount.isEmpty }
                 )
             }
             if !content.steps.isEmpty {

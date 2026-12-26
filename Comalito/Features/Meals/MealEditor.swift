@@ -15,6 +15,7 @@ struct MealEditor: View {
     @State private var photo: PhotoFiles.Prepared?
     @State private var photoImage: UIImage?
     @State private var picked: PhotosPickerItem?
+    @State private var isChoosing = false
     @State private var isTakingPhoto = false
     @State private var isAdjusting = false
     @State private var isReadingPhoto = false
@@ -62,7 +63,7 @@ struct MealEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    SaveButton(action: save).disabled(isReadingPhoto || !hasSubject)
+                    SaveButton(action: save).disabled(isReadingPhoto)
                 }
             }
         }
@@ -70,8 +71,11 @@ struct MealEditor: View {
         .task { if let id = entry.photoID { photoImage = await model.session.photo(id, .large).flatMap(UIImage.init) } }
         .onChange(of: picked) { _, item in
             guard let item else { return }
+            // Cleared so the same photo can be chosen again.
+            picked = nil
             read { try await item.loadTransferable(type: Data.self) }
         }
+        .photosPicker(isPresented: $isChoosing, selection: $picked, matching: .images)
         .fullScreenCover(isPresented: $isTakingPhoto) {
             CameraView { data in read { data } }.ignoresSafeArea()
         }
@@ -81,7 +85,15 @@ struct MealEditor: View {
     }
 
     private var recipe: RecipeRecord? { entry.recipeID.flatMap { id in recipes.first { $0.id == id } } }
-    private var hasSubject: Bool { recipe != nil || !entry.title.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// What a meal without a name is called, so a photo alone can be saved.
+    private var plainName: String {
+        switch Calendar.current.component(.hour, from: entry.cookedAt) {
+        case 4..<11: String(localized: "Breakfast")
+        case 11..<16: String(localized: "Lunch")
+        default: String(localized: "Dinner")
+        }
+    }
 
     // MARK: - Photo
 
@@ -101,9 +113,8 @@ struct MealEditor: View {
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         Button("Take a photo", systemImage: "camera") { isTakingPhoto = true }
                     }
-                    PhotosPicker(selection: $picked, matching: .images) {
-                        Label("Choose a photo", systemImage: "photo")
-                    }
+                    // A PhotosPicker inside a menu never opens.
+                    Button("Choose a photo", systemImage: "photo") { isChoosing = true }
                     if photoImage != nil {
                         Button("Remove photo", systemImage: "trash", role: .destructive) {
                             photo = nil
@@ -160,9 +171,8 @@ struct MealEditor: View {
         }
         if recipe == nil {
             FormRow(title: "What was it?") {
-                TextField("Pizza night", text: $entry.title, prompt: .hint("Pizza night")).multilineTextAlignment(
-                    .trailing
-                ).tint(Color.live)
+                TextField("What was it?", text: $entry.title, prompt: .hint("\(plainName)"))
+                    .multilineTextAlignment(.trailing).tint(Color.live)
             }
         }
     }
@@ -266,6 +276,7 @@ struct MealEditor: View {
             content.ingredients[index].amount = next.amount
             changed = (content, next.why)
         }
+        if recipe == nil, entry.title.trimmingCharacters(in: .whitespaces).isEmpty { entry.title = plainName }
         let isSaved = model.save {
             if let photo { entry.photoID = try model.library.addPhoto(large: photo.large, small: photo.small) }
             try model.library.saveMeal(meal?.id ?? UUID(), entry, nextTime: changed)

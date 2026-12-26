@@ -7,12 +7,16 @@ struct AmountRow: View {
     /// What it was before, when it changed.
     var note: String?
     var isChanged = false
+    /// Off when no ingredient in the list has an amount, so nothing sits in the first column.
+    var hasColumn = true
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
-            if typeSize.isAccessibilitySize || amount.count > 11 {
+            if !hasColumn {
+                nameAndNote
+            } else if typeSize.isAccessibilitySize || amount.count > 11 {
                 VStack(alignment: .leading, spacing: 2) {
                     amountText; nameAndNote
                 }
