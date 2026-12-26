@@ -91,6 +91,15 @@ import Testing
         )
     }
 
+    @Test func `a step about chicken leaves out the chicken broth`() {
+        let recipe = RecipeContent(ingredients: [
+            Ingredient(amount: "6", name: "chicken thighs"), Ingredient(amount: "3 cups", name: "chicken broth"),
+        ])
+        let names = { (text: String) in StepReader.ingredients(for: Step(text: text), in: recipe).map(\.name) }
+        #expect(names("Salt the chicken and brown it.") == ["chicken thighs"])
+        #expect(names("Pour in the broth.") == ["chicken broth"])
+    }
+
     @Test(arguments: [
         ("Salsa verde", Rim.herb), ("Frijoles de la olla", .bean), ("Agua de jamaica", .jamaica), ("Toast", .steel),
     ])

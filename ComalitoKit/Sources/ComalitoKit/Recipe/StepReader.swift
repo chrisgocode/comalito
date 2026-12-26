@@ -8,9 +8,16 @@ public enum StepReader {
         return recipe.ingredients.filter { item in
             // "tomatoes, diced": only the part before the comma names the food.
             let name = item.name.split(separator: ",").first.map(String.init) ?? item.name
-            return Words.significant(in: name).contains { spoken.contains($0) }
+            let words = Words.significant(in: name)
+            // "Salt the chicken" isn't about the chicken broth.
+            if words.count > 1, let made = words.first(where: madeFromFood.contains) { return spoken.contains(made) }
+            return words.contains { spoken.contains($0) }
         }
     }
+
+    private static let madeFromFood = Set(
+        Words.stems(in: "broth stock sauce paste powder juice oil vinegar caldo salsa polvo jugo aceite vinagre")
+    )
 
     /// The first duration written in a step: "cook 20 minutes", "1½ hours", "media hora".
     public static func minutes(in text: String) -> Int? {

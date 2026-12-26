@@ -26,7 +26,7 @@ test-server: ## Tests with two phones against `make server`, which must be runni
 	cd ComalitoKit && COMALITO_TEST_SERVER=http://localhost:8787 swift test --filter ServerTests
 
 build: ## Build the app for the simulator
-	xcodebuild build -project Comalito.xcodeproj -scheme Comalito -destination 'platform=iOS Simulator,name=$(SIMULATOR)' -derivedDataPath build -quiet CODE_SIGNING_ALLOWED=NO
+	xcodebuild build -project Comalito.xcodeproj -scheme Comalito -destination 'platform=iOS Simulator,name=$(SIMULATOR)' -derivedDataPath build -quiet CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
 
 server: ## Run the backend locally on port 8787
 	cd backend && bun run migrate:local && bun run dev

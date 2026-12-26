@@ -10,6 +10,9 @@ import Observation
     public private(set) var memos: MemoPipeline
     public private(set) var api: API
 
+    /// Libraries that were open before. Screens on their way out may still read from them, which crashes once they are gone.
+    @ObservationIgnored private var closed: [Library] = []
+
     private let root: URL
     private let models: MemoPipeline.Models
     private let keychain: AccountKeychain
@@ -92,6 +95,7 @@ import Observation
 
     private func show(_ library: Library, account: Account?) {
         sync?.stop()
+        closed.append(self.library)
         self.account = account
         self.library = library
         memos = MemoPipeline(library: library, models: models)
