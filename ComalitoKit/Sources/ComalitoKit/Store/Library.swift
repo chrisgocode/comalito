@@ -283,6 +283,26 @@ import SwiftData
         folder.appending(path: "memos/\(id.uuidString.lowercased())-\(index).jpg")
     }
 
+    private func stillURL(_ id: UUID, _ index: Int) -> URL {
+        folder.appending(path: "memos/\(id.uuidString.lowercased())-still-\(index).jpg")
+    }
+
+    /// Pictures from a video, in order. Kept only until the recipe is saved.
+    public func stills(ofMemo id: UUID) -> [Data] {
+        (0..<Stills.most).compactMap { try? Data(contentsOf: stillURL(id, $0)) }
+    }
+
+    func keepStills(_ stills: [Data], ofMemo id: UUID) throws {
+        eraseStills(ofMemo: id)
+        for (index, still) in stills.prefix(Stills.most).enumerated() {
+            try still.write(to: stillURL(id, index), options: .atomic)
+        }
+    }
+
+    private func eraseStills(ofMemo id: UUID) {
+        for index in 0..<Stills.most { try? FileManager.default.removeItem(at: stillURL(id, index)) }
+    }
+
     /// Starts a recipe from a page, from photos or from words. `photos` are JPEG or HEIC files.
     public func addMemo(_ id: UUID, from source: RecipeSource, photos: [Data] = []) throws {
         for (index, photo) in photos.prefix(Self.photosPerMemo).enumerated() {
@@ -352,6 +372,7 @@ import SwiftData
             memo.draft = checked
         }
         if try saveRecipe(recipeID, content, memo: id) == nil { try commit() }
+        eraseStills(ofMemo: id)
         return recipeID
     }
 
@@ -363,6 +384,7 @@ import SwiftData
         }
         try context.save()
         for file in [memoURL(id)] + photoURLs(ofMemo: id) { try? FileManager.default.removeItem(at: file) }
+        eraseStills(ofMemo: id)
     }
 
     // MARK: - Outbox

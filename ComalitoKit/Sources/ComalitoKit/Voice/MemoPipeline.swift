@@ -16,7 +16,7 @@ import Observation
         /// The page that a caption says has the recipe.
         var follow: @Sendable (RecipePage) async -> RecipePage?
         /// What is said and shown in a page's video.
-        var watch: @Sendable (URL) async throws -> String
+        var watch: @Sendable (RecipePage) async throws -> WatchedVideo
         /// The text in photos.
         var read: @Sendable ([URL]) async throws -> String
 
@@ -28,7 +28,7 @@ import Observation
         ) {
             open = { try await PageLoader.read($0) }
             follow = { await PageLoader.follow($0) }
-            watch = { try await WatchedVideo.words(in: $0) }
+            watch = { try await WatchedVideo.watch($0) }
             read = { try await SeenText.read(photos: $0) }
             self.prepare = prepare
             self.listen = listen
@@ -59,6 +59,8 @@ import Observation
             case reading
             /// A page's video.
             case watching
+            /// Working the recipe out from pictures.
+            case looking
             case writing
         }
 
@@ -82,6 +84,7 @@ import Observation
             case .downloading(let part): 0.1 * part
             case .reading: 0.1
             case .watching: 0.2
+            case .looking: 0.6
             case .listening: 0.1 + (length > 0 ? 0.2 * heardUpTo / length : 0)
             case .writing: 0.3 + 0.67 * min(1, Double(lines) / Double(max(8, (heard?.words.count ?? 0) / 10)))
             }
@@ -101,6 +104,12 @@ import Observation
 
     /// Nothing unless the person is signed in and agreed. It is asked for each recipe, since that can change.
     @ObservationIgnored var server: () -> ServerWriter? = { nil }
+
+    /// Works a recipe out from a video's pictures on our server, with whatever words there are.
+    public typealias Looker = ([Data], Transcript) async throws -> RecipeDraft
+
+    /// Nothing unless the person is signed in and agreed to send pictures too.
+    @ObservationIgnored var looker: () -> Looker? = { nil }
 
     private let library: Library
     private let models: Models
@@ -142,6 +151,7 @@ import Observation
             case nil: process(memo.id)
             case .appleIntelligenceOff, .waitingForWriter: if canWrite { process(memo.id) }
             case .cannotWrite, .writingFailed: if hasServer { process(memo.id) }
+            case .needsPictures: if looker() != nil { process(memo.id) }
             case .waitingForSpeechModel, .nothingHeard, .cannotOpen: break
             }
         }
@@ -155,6 +165,7 @@ import Observation
                 $0.stage = .recorded
                 $0.transcript = nil
                 $0.draft?.source?.page = nil
+                $0.draft?.needsPictures = nil
             }
         }
         set(nil, on: id)
@@ -310,15 +321,23 @@ import Observation
             if let content = page.recipe(from: url) { return finish(id, asPublished: content) }
             words = [words, page.words].filter { !$0.isEmpty }.joined(separator: "\n")
             // The cook's own site has the recipe as they wrote it, which no video beats.
-            let there = page.leads.isEmpty ? nil : await models.follow(page)
+            let isTold = page.tellsRecipe
+            let there =
+                page.leads.isEmpty && (isTold || !page.mentionsBio) ? nil : await models.follow(page)
             try Task.checkCancellation()
-            if let there {
+            if let there, !page.isAnswered(by: there) {
+                try library.updateMemo(id) { $0.draft?.source?.cooksPage = there.address }
+            }
+            if let there, page.isAnswered(by: there) {
                 if let content = there.address.flatMap(there.recipe) { return finish(id, asPublished: content) }
                 words += "\n\(there.words)"
-            } else if !page.tellsAmounts, let video = page.video.flatMap(URL.init(string:)) {
+            } else if !page.tellsRecipe || !page.tellsSteps, page.video != nil || page.previews != nil {
                 work[id]?.step = .watching
                 // The caption alone may still do.
-                if let told = try? await models.watch(video) { words += "\n\(told)" }
+                if let watched = try? await models.watch(page) {
+                    words += "\n\(watched.words)"
+                    try library.keepStills(watched.stills, ofMemo: id)
+                }
             }
         case .photo:
             words = try await models.read(library.photoURLs(ofMemo: id))
@@ -329,16 +348,57 @@ import Observation
         try library.updateMemo(id) {
             $0.transcript = transcript
             // A handful of words is a joke or a greeting, not a recipe.
-            if transcript.words.count < 12 { $0.problem = .nothingHeard } else { $0.stage = .transcribed }
+            let isTooShort = transcript.words.count < Self.fewestWords
+            if isTooShort, library.stills(ofMemo: id).isEmpty {
+                $0.problem = .nothingHeard
+            } else {
+                $0.stage = .transcribed
+            }
         }
     }
 
+    private static let fewestWords = 12
+
     private func write(_ id: UUID) async throws {
-        guard let transcript = library.memo(id)?.transcript, !transcript.words.isEmpty else { return }
+        guard let memo = library.memo(id), let transcript = memo.transcript else { return }
+        let stills = library.stills(ofMemo: id)
+        guard !stills.isEmpty else { return try await write(id, from: transcript).map { finish(id, with: $0) } ?? () }
+        set(nil, on: id)
+        // The words come first: they are the cook's own.
+        let isTooShort = transcript.words.count < Self.fewestWords
+        let written =
+            isTooShort || memo.draft?.needsPictures == true ? nil : try await write(id, from: transcript)
+        if let written, !written.isThin { return finish(id, with: written) }
+        try await look(at: stills, of: id, transcript, besides: written)
+    }
+
+    private func look(at stills: [Data], of id: UUID, _ transcript: Transcript, besides written: RecipeDraft?)
+        async throws
+    {
+        guard let look = looker() else {
+            return try library.updateMemo(id) {
+                $0.draft?.needsPictures = true
+                $0.problem = .needsPictures
+            }
+        }
+        work[id]?.draft = nil
+        work[id]?.step = .looking
+        do {
+            finish(id, with: try await look(stills, transcript))
+        } catch let error as URLError {
+            throw error
+        } catch {
+            try Task.checkCancellation()
+            finish(id, with: written ?? RecipeDraft(content: RecipeContent()))
+        }
+    }
+
+    private func write(_ id: UUID, from transcript: Transcript) async throws -> RecipeDraft? {
+        guard !transcript.words.isEmpty else { return nil }
         set(nil, on: id)
         work[id]?.step = .writing
         work[id]?.heard = transcript
-        if let draft = try await writeOnServer(transcript) { return finish(id, with: draft) }
+        if let draft = try await writeOnServer(transcript) { return draft }
         var last: RecipeDraft?
         for try await draft in models.write(transcript) {
             try Task.checkCancellation()
@@ -346,7 +406,7 @@ import Observation
             last = draft
         }
         try Task.checkCancellation()
-        if let last { finish(id, with: last) }
+        return last
     }
 
     /// Nothing if the server isn't allowed or can't do it. Then the phone writes the recipe, which works anywhere.
@@ -380,6 +440,7 @@ import Observation
             draft.source = $0.draft?.source
             // A recipe from the cook's own site points there, not to the video that led to it.
             draft.content.link = draft.content.link ?? draft.source?.url?.absoluteString
+            draft.explainPictures(language: $0.transcript?.language ?? "en")
             $0.draft = draft
             $0.problem = draft.isEmpty ? .nothingHeard : nil
             if !draft.isEmpty { $0.stage = .drafted }

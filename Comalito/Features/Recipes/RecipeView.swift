@@ -363,7 +363,7 @@ struct RecipeBody<Shopping: View>: View {
             }
             if !content.notes.isEmpty {
                 SectionTitle("Notes").padding(.top, 28).padding(.bottom, 8)
-                Text(content.notes).type(.body)
+                Text(linked: content.notes).type(.body)
             }
         }
         .foregroundStyle(Color.ink)

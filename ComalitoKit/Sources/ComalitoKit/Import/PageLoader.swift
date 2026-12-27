@@ -63,7 +63,26 @@ import WebKit
             if !best.caption.isEmpty { break }
         }
         guard !best.url.isEmpty else { throw Failure.unreadable }
+        // TikTok gives a video only to whoever opened its page.
+        let cookies = await loader.web.configuration.websiteDataStore.httpCookieStore.allCookies()
+        best.cookies = cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
         return best
+    }
+
+    /// The links in someone's profile, or on a page that only lists links.
+    static func bio(on url: URL) async throws -> [RecipePage.PageLink] {
+        let loader = PageLoader(for: url)
+        defer { loader.web.stopLoading() }
+        try await loader.open(url)
+        for _ in 0..<8 {
+            try Task.checkCancellation()
+            let script = "\(RecipePage.script)\nreturn JSON.stringify(readBio())"
+            let json = try? await loader.web.callAsyncJavaScript(script, contentWorld: .page) as? String
+            let links = json.flatMap { JSON.decode([RecipePage.PageLink].self, from: Data($0.utf8)) } ?? []
+            if !links.isEmpty { return links }
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        return []
     }
 
     /// Where a page leads to on its own site.
@@ -76,6 +95,13 @@ import WebKit
         return json.flatMap { JSON.decode([RecipePage.PageLink].self, from: Data($0.utf8)) } ?? []
     }
 
+    /// YouTube's page for a Short leaves out its comments. The same video also has an ordinary page.
+    static func fullPage(of url: URL) -> URL {
+        let parts = url.pathComponents
+        guard RecipeSource.site(of: url) == "youtube.com", parts.count > 2, parts[1] == "shorts" else { return url }
+        return URL(string: "https://www.youtube.com/watch?v=\(parts[2])") ?? url
+    }
+
     /// Returns once the page's words are there. Its pictures and advertising can take half a minute more.
     private func open(_ url: URL) async throws {
         let deadline = Task {
@@ -86,7 +112,7 @@ import WebKit
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 loaded = continuation
-                web.load(URLRequest(url: url, timeoutInterval: 25))
+                web.load(URLRequest(url: Self.fullPage(of: url), timeoutInterval: 25))
             }
         } onCancel: {
             Task { @MainActor in finish(with: CancellationError()) }

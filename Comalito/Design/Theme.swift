@@ -173,6 +173,18 @@ extension Text {
     /// A dish's name, broken well across lines and still read and found as it was written.
     init(dish name: String) { self = Text(name.keepingSmallWords).accessibilityLabel(name) }
 
+    /// Someone's own words, in which web addresses can be opened.
+    init(linked words: String) {
+        var text = AttributedString(words)
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        for match in detector?.matches(in: words, range: NSRange(words.startIndex..., in: words)) ?? [] {
+            guard let range = Range(match.range, in: text) else { continue }
+            text[range].link = match.url
+            text[range].underlineStyle = .single
+        }
+        self.init(text)
+    }
+
     /// A field's example text. The system's own is too faint to read in a kitchen.
     static func hint(_ text: LocalizedStringKey) -> Text { Text(text).foregroundStyle(Color.secondaryInk) }
 }

@@ -25,7 +25,7 @@ import UniformTypeIdentifiers
     /// Asked for only when something needs an account. The heading says what, and `then` finishes it.
     struct SignIn: Identifiable {
         enum Reason {
-            case publish, follow(String), makeItMine, friends, sendWords
+            case publish, follow(String), makeItMine, friends, sendWords, sendPictures
             /// Let the server write recipes from now on. Also shown to people with an account.
             case betterRecipes
         }
@@ -81,6 +81,13 @@ import UniformTypeIdentifiers
             session.sendsWords = sendsWords
         }
     }
+    /// Whether the server may also look at pictures from videos that don't tell their recipe. Asked the first time.
+    var sendsPictures = UserDefaults.standard.bool(forKey: "sendsPictures") {
+        didSet {
+            UserDefaults.standard.set(sendsPictures, forKey: "sendsPictures")
+            session.sendsPictures = sendsPictures
+        }
+    }
     /// The server really does it: they agreed and are signed in.
     var usesServer: Bool { sendsWords && isSignedIn }
     var isSignedIn: Bool { session.account != nil && session.sync?.state != .signedOut }
@@ -93,6 +100,7 @@ import UniformTypeIdentifiers
         self.session = session
         work = RecipeWork(session: session)
         session.sendsWords = sendsWords
+        session.sendsPictures = sendsPictures
         session.onMemoStop = { [weak self] in self?.memoStopped($0) }
     }
 

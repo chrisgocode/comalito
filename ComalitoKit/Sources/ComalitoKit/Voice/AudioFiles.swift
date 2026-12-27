@@ -88,12 +88,14 @@ extension Library {
         let sound = try await AudioFiles.sound(of: source)
         defer { if let sound { try? FileManager.default.removeItem(at: sound) } }
         let recipe = RecipeSource(kind: .video, url: page, seen: seen.nonEmpty)
+        // For a cook who neither says nor writes how it is made.
+        try keepStills(await Stills.of(video: source), ofMemo: id)
         if let sound {
             let duration = try await AudioFiles.compress(sound, to: memoURL(id))
             try addMemo(id, duration: duration, source: recipe)
         } else {
-            guard !seen.isEmpty else { throw AudioFiles.Failure.unreadable }
-            // Nothing to listen to, only to read.
+            guard !seen.isEmpty || !stills(ofMemo: id).isEmpty else { throw AudioFiles.Failure.unreadable }
+            // Nothing to listen to, only to see.
             try addMemo(id, from: recipe)
         }
     }

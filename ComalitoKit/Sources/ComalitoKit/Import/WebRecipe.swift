@@ -37,7 +37,8 @@ extension RecipePage {
     var words: String {
         let isVideo = Self.isVideoSite(url)
         let captions = [caption, Self.withoutLikes(about)].filter { !$0.isEmpty }
-        let longest = captions.max { $0.count < $1.count } ?? ""
+        var longest = captions.max { $0.count < $1.count } ?? ""
+        if let comments, !comments.isEmpty { longest += "\n\(comments)" }
         if !spoken.isEmpty { return "\(longest)\n\(spoken)" }
         return isVideo ? longest : (text.count > longest.count ? text : longest)
     }

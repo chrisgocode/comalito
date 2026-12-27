@@ -214,6 +214,7 @@ private struct MemoRow: View {
         case (_, .appleIntelligenceOff): "Needs Apple Intelligence"
         case (_, .waitingForWriter): "Waiting for Apple Intelligence"
         case (_, .nothingHeard): memo.nothingFound
+        case (_, .needsPictures): "The video doesn’t say how"
         case (_, .cannotOpen): "The page didn’t open"
         case (_, .waitingForSpeechModel): "Waiting for the language download"
         default: "Not finished yet"

@@ -41,6 +41,10 @@ enum Notices {
                     memo.isRecording
                     ? String(localized: "Comal didn’t hear a recipe in that recording.")
                     : String(localized: "Comal didn’t find a recipe in what you saved.")
+            case .needsPictures:
+                content.body = String(
+                    localized: "The video doesn’t say how to make it. Comal can work it out if you like."
+                )
             case .cannotOpen:
                 content.body = String(localized: "The page from \(memo.placeholder) didn’t open.")
             case .cannotWrite:

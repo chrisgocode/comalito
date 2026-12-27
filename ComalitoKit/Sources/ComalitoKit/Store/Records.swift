@@ -222,6 +222,8 @@ public struct PhotoCrop: Codable, Hashable, Sendable {
         case nothingHeard
         /// The page doesn't open, for example because it needs an account.
         case cannotOpen
+        /// Neither said nor written, but a video shows it. Our server can look at its pictures if the person agrees.
+        case needsPictures
         // For all of these, the words can be sent to our server if the person agrees.
         /// This phone can't run Apple Intelligence.
         case cannotWrite

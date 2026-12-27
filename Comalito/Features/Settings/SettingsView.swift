@@ -68,6 +68,23 @@ struct SettingsView: View {
                     "The server follows long stories better. It gets only the words of a recording, photo, video or page, and doesn’t keep them. Without a connection your iPhone writes the recipe."
                 )
                 .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 8)
+                Menu {
+                    Button("Work it out from pictures") {
+                        model.signedIn(for: .sendPictures) { model.sendsPictures = true }
+                    }
+                    Button("Ask first") { model.sendsPictures = false }
+                } label: {
+                    LinkRow(
+                        title: "Videos without a recipe",
+                        value: looksAtVideos ? String(localized: "Work it out") : String(localized: "Ask first"),
+                        icon: "chevron.up.chevron.down"
+                    )
+                }
+                .padding(.top, 12)
+                Text(
+                    "When nobody tells the recipe, up to 32 pictures from the video and its words go to Comal’s server, which works out a recipe. It doesn’t keep them."
+                )
+                .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 8)
                 SectionTitle("Contact").padding(.top, 28)
                 row("Write to us") { openURL(model.session.api.baseURL.appending(path: "support")) }
                 row("Privacy") { openURL(model.session.api.baseURL.appending(path: "privacy")) }
@@ -108,6 +125,8 @@ struct SettingsView: View {
         }
         .padding(.top, 28)
     }
+
+    private var looksAtVideos: Bool { model.sendsPictures && model.isSignedIn }
 
     private var recordingsSize: String {
         let size = memos.reduce(0) { $0 + model.library.memoSize($1.id) }

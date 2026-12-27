@@ -11,6 +11,8 @@ public struct RecipeSource: Codable, Hashable, Sendable {
     public var url: URL?
     /// What was already read: a page that Safari shared, or the text shown in a video.
     var page: RecipePage?
+    /// Where the cook has the recipe for people who pay, or seems to. Comal links to it and never copies it.
+    public internal(set) var cooksPage: URL?
     var seen: String?
 
     /// `page` is what Safari shared, if it did.
@@ -63,8 +65,16 @@ public struct RecipePage: Codable, Hashable, Sendable {
     var caption: String
     /// A video's subtitles.
     var spoken: String
+    /// What the cook wrote under it themselves. Many put the recipe there.
+    var comments: String?
     /// The file the page plays, if it says so.
     var video: String?
+    /// What the site needs to give that file.
+    var cookies: String?
+    /// Small pictures from the video, for sites that don't say where the file is.
+    var previews: Previews?
+    /// The cook's own page on the site, for "link in bio".
+    var profile: String?
     var about: String
     /// The page's own description of itself for search engines, as JSON.
     var data: [String]
@@ -78,7 +88,10 @@ public struct RecipePage: Codable, Hashable, Sendable {
         site: String = "",
         caption: String = "",
         spoken: String = "",
+        comments: String? = nil,
         video: String? = nil,
+        previews: Previews? = nil,
+        profile: String? = nil,
         about: String = "",
         data: [String] = [],
         ingredients: [String] = [],
@@ -90,7 +103,10 @@ public struct RecipePage: Codable, Hashable, Sendable {
         self.site = site
         self.caption = caption
         self.spoken = spoken
+        self.comments = comments
         self.video = video
+        self.previews = previews
+        self.profile = profile
         self.about = about
         self.data = data
         self.ingredients = ingredients

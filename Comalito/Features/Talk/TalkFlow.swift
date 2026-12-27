@@ -253,6 +253,7 @@ private struct MemoView: View {
             } else if let memo, let problem = memo.problem {
                 switch problem {
                 case .nothingHeard: nothingHeard(memo)
+                case .needsPictures: NeedsPicturesView(memo: memo)
                 case .cannotWrite, .appleIntelligenceOff, .waitingForWriter, .writingFailed:
                     CannotWriteView(memo: memo, problem: problem)
                 case .cannotOpen: cannotOpen(memo)
@@ -471,6 +472,7 @@ private struct WritingView: View {
     private var title: LocalizedStringKey {
         switch work?.step {
         case .downloading: "Getting your iPhone ready to listen"
+        case .looking: "Working it out from the video"
         case .writing: memo?.isRecording == false ? "Writing the recipe" : "Writing down what you said"
         // Still being saved.
         default: memo?.opening ?? "Getting it ready"

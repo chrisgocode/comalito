@@ -45,6 +45,10 @@ public struct RecipeDraft: Codable, Hashable, Sendable {
     public internal(set) var source: RecipeSource?
     /// Copied from a page that describes its recipe exactly, so nothing had to be written.
     public internal(set) var isAsPublished: Bool?
+    /// Worked out from what a video shows. Every amount is an estimate.
+    public internal(set) var isFromPictures: Bool?
+    /// The words turned out to hold no recipe, so writing from them again is no use.
+    var needsPictures: Bool?
 
     public init(
         content: RecipeContent,
@@ -58,6 +62,20 @@ public struct RecipeDraft: Codable, Hashable, Sendable {
         self.isByHand = isByHand
     }
 
+    /// What the model saw in a video. There are no words to check it against.
+    init(seen: WrittenRecipe) {
+        var content = RecipeContent(
+            title: DishName.tidied(seen.title),
+            servings: seen.servings > 0 ? seen.servings : nil,
+            ingredients: seen.ingredients.map { Ingredient(amount: Amount.display($0.quantity), name: $0.name) },
+            steps: seen.steps.map { Step(text: $0.text, minutes: $0.minutes > 0 ? $0.minutes : nil) }
+        )
+        content.rim = .suggested(title: content.title, ingredients: content.ingredients)
+        self.init(content: content.tidied())
+        isFromPictures = true
+        isFromServer = true
+    }
+
     /// All that is known about a recipe before it is written: what its recording was called.
     static func unwritten(recordingName: String?, source: RecipeSource? = nil) -> RecipeDraft? {
         guard recordingName != nil || source != nil else { return nil }
@@ -67,11 +85,32 @@ public struct RecipeDraft: Codable, Hashable, Sendable {
         return draft
     }
 
+    /// Says in the notes how sure a recipe is, since that should stay with it.
+    mutating func explainPictures(language: String) {
+        guard !isEmpty else { return }
+        let isSpanish = language.hasPrefix("es")
+        var notes = content.notes.isEmpty ? [] : [content.notes]
+        if isFromPictures == true {
+            notes.append(
+                isSpanish
+                    ? "Deducida de las imágenes de un video. Las cantidades son aproximadas."
+                    : "Worked out from what a video shows. Amounts are estimates."
+            )
+        }
+        if let page = source?.cooksPage?.absoluteString, content.link != page {
+            notes.append(isSpanish ? "La receta original: \(page)" : "The cook’s own recipe: \(page)")
+        }
+        content.notes = notes.joined(separator: "\n")
+    }
+
     /// How many lines are worth a look, the name included.
     public var checks: Int { flags.count + (nameCheck == nil ? 0 : 1) }
 
     /// The recording had no recipe in it.
     public var isEmpty: Bool { content.ingredients.isEmpty && content.steps.isEmpty }
+
+    /// Too little to cook from. Then a video's pictures tell more than its words.
+    var isThin: Bool { content.ingredients.count < 3 || content.steps.count < 2 }
 
     /// Written like this when no amount was said.
     public static func unsaidAmount(language: String) -> String { language.hasPrefix("es") ? "algo" : "some" }

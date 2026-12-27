@@ -17,6 +17,10 @@ import Observation
     public var sendsWords = false {
         didSet { if sendsWords, !oldValue { memos.resumePaused() } }
     }
+    /// Whether it may also look at pictures from videos in which nobody says how the dish is made. Asked separately.
+    public var sendsPictures = false {
+        didSet { if sendsPictures, !oldValue { memos.resumePaused() } }
+    }
 
     /// Libraries that were open before. Screens on their way out may still read from them, which crashes once they are gone.
     @ObservationIgnored private var closed: [Library] = []
@@ -44,11 +48,17 @@ import Observation
         sync = account.map { _ in SyncEngine(library: library, api: api) }
         try library.eraseOldDeletions()
         memos.server = { [weak self] in self?.serverWriter }
+        memos.looker = { [weak self] in self?.serverLooker }
     }
 
     private var serverWriter: MemoPipeline.ServerWriter? {
         guard sendsWords, account != nil, sync?.state != .signedOut else { return nil }
         return { [api] in try await api.write($0) }
+    }
+
+    private var serverLooker: MemoPipeline.Looker? {
+        guard sendsPictures, account != nil, sync?.state != .signedOut else { return nil }
+        return { [api] in try await api.look(at: $0, with: $1) }
     }
 
     private static func open(_ account: Account?, in root: URL) throws -> Library {
@@ -116,6 +126,7 @@ import Observation
         memos = MemoPipeline(library: library, models: models)
         memos.onStop = onMemoStop
         memos.server = { [weak self] in self?.serverWriter }
+        memos.looker = { [weak self] in self?.serverLooker }
         if account == nil {
             sync = nil
             api = API(baseURL: api.baseURL, account: nil)

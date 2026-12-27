@@ -135,6 +135,19 @@ struct DraftView: View {
                     checks == 0 ? "Tap any line to edit it." : "\(checks.lines) to check. Tap any line to edit it."
                 )
                 .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 2)
+                if memo.draft?.isFromPictures == true {
+                    StatusBox(
+                        icon: "eye",
+                        title: "Worked out from the video",
+                        text:
+                            "Nobody told this recipe. Comal looked at what the video shows, so check the amounts and times."
+                    ) {
+                        if let page = memo.source?.cooksPage {
+                            Link("Open the cook’s own recipe", destination: page).buttonStyle(.box).padding(.top, 8)
+                        }
+                    }
+                    .padding(.vertical, 14)
+                }
                 FormRow(title: "From") {
                     TextField(
                         "Who told you?",
@@ -203,7 +216,7 @@ struct DraftView: View {
                 }
                 if !content.notes.isEmpty {
                     SectionTitle("Notes").padding(.top, 22).padding(.bottom, 6)
-                    Text(content.notes).type(.body)
+                    Text(linked: content.notes).type(.body)
                 }
                 if !isSaved, let draft = memo.draft, !draft.isByHand, draft.isFromServer != true,
                     draft.isAsPublished != true

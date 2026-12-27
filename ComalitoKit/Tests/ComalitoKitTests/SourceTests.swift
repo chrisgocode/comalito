@@ -132,7 +132,7 @@ import Testing
             "recipeInstructions":"Mix.\\nBake for 20 minutes."}
             """
         models.follow = { _ in RecipePage(url: "https://rosacooks.com/chipotle-meatballs/", data: [json]) }
-        models.watch = { _ in "never needed" }
+        models.watch = { _ in WatchedVideo(words: "never needed") }
         let id = UUID()
         try library.addMemo(id, from: .link(address))
         MemoPipeline(library: library, models: models).process(id)
@@ -163,13 +163,142 @@ import Testing
         page.video = "https://cdn.example/reel.mp4"
         var models = models(page: page)
         models.follow = { _ in nil }
-        models.watch = { _ in "mix a pound of beef with one egg" }
+        models.watch = { _ in WatchedVideo(words: "mix a pound of beef with one egg") }
         let id = UUID()
         try library.addMemo(id, from: .link(address))
         MemoPipeline(library: library, models: models).process(id)
         let words = try #require(try await drafted(id, in: library).transcript?.text)
         #expect(words.hasPrefix("smoky chipotle"))
         #expect(words.contains("a pound of beef"))
+    }
+
+    // MARK: - Written lists
+
+    /// Speech says a food before or after its amount, now and again. A list says it once, exactly.
+    @Test func `amounts, times and heat from a written list stay as they are`() {
+        let list = """
+            Cheese puffs
+            6-7 heaping tbsp cornstarch
+            4-5 oz mozzarella
+            2 cloves garlic, minced
+            1 can (14.5 oz) tomatoes
+            1/2 tsp salt
+            600ml oil
+            For the dip
+            1 clove garlic
+            1. Simmer 10-12 mins (18 if whole).
+            2. Fry in oil at 350°F for 1 1/2 hours over medium heat.
+            """
+        let written = WrittenRecipe(
+            title: "Cheese puffs",
+            ingredients: [
+                .init(quantity: "6-7 heaping tbsp", name: "cornstarch"), .init(quantity: "4-5 oz", name: "mozzarella"),
+                .init(quantity: "2 cloves", name: "garlic, minced"),
+                .init(quantity: "1 can (14.5 oz)", name: "tomatoes"),
+                .init(quantity: "1/2 tsp", name: "salt"), .init(quantity: "600 ml", name: "oil"),
+                .init(quantity: "1 clove", name: "garlic"), .init(quantity: "3 cups", name: "caviar"),
+            ],
+            steps: [
+                .init(text: "Simmer 10-12 mins (18 if whole)."),
+                .init(text: "Fry in oil at 350°F for 1 1/2 hours over medium heat."),
+            ]
+        )
+        let content = RecipeWriter.check(written, against: Transcript(written: list)).content
+        #expect(
+            content.ingredients.map { "\($0.amount) \($0.name)" } == [
+                "6–7 heaping tbsp cornstarch", "4–5 oz mozzarella", "2 cloves garlic, minced",
+                "1 can (14.5 oz) tomatoes",
+                "½ tsp salt", "600 ml oil", "1 clove garlic",
+            ]
+        )
+        #expect(content.steps.map(\.text) == written.steps.map(\.text))
+    }
+
+    @Test func `an amount that a list doesn't give is read from its line or left open`() {
+        let list = "2 tbsp olive oil\nPepper\n6. Heat vegetable oil and add pepper"
+        let written = WrittenRecipe(
+            ingredients: [
+                .init(quantity: "5 cups", name: "olive oil"), .init(name: "vegetable oil"),
+                .init(quantity: "9 g", name: "pepper"),
+            ],
+            steps: [.init(text: "Heat vegetable oil and add pepper")]
+        )
+        let foods = RecipeWriter.check(written, against: Transcript(written: list)).content.ingredients
+        #expect(foods.map(\.amount) == ["2 tbsp", "some", "some"])
+    }
+
+    // MARK: - Videos without words
+
+    @Test(arguments: [
+        (
+            [("Shop my knives", "https://amzn.to/1"), ("My recipes", "https://rosacooks.com/")],
+            ["https://rosacooks.com/"]
+        ),
+        ([("", "https://substack.com/@Rosa")], ["https://rosa.substack.com"]),
+        ([("Travel deal", "https://trips.example/deal/1"), ("", "https://www.youtube.com/@rosa")], []),
+    ])
+    func `a bio leads to where the cook keeps recipes`(bio: [(String, String)], leads: [String]) {
+        let links = bio.map { RecipePage.PageLink(url: $0.1, text: $0.0) }
+        #expect(RecipePage.leads(inBio: links).map(\.absoluteString) == leads)
+    }
+
+    @Test func `the cook's name doesn't make another of their pages the recipe`() {
+        let caption = RecipePage(
+            url: "https://www.instagram.com/reel/1",
+            title: "Rosa Marín on Instagram",
+            caption: "Lime chili steak. Recipe on my Substack"
+        )
+        let links = [
+            RecipePage.PageLink(url: "https://rosa.example/p/who-is-rosa-marin", text: "Who is Rosa Marín"),
+            RecipePage.PageLink(url: "https://rosa.example/p/lime-chili-steak", text: "Lime chili steak"),
+        ]
+        #expect(caption.best(of: links)?.lastPathComponent == "lime-chili-steak")
+    }
+
+    private var silent: RecipePage {
+        var page = RecipePage(url: "https://www.instagram.com/reel/1", caption: "Would you eat this? #asmr")
+        page.video = "https://cdn.example/reel.mp4"
+        return page
+    }
+
+    @Test func `a silent video is worked out from its pictures, which are then erased`() async throws {
+        let library = try temporaryLibrary()
+        var models = models(page: silent)
+        models.watch = { _ in WatchedVideo(stills: [Data([1]), Data([2])]) }
+        let memos = MemoPipeline(library: library, models: models)
+        memos.looker = {
+            { pictures, _ in
+                #expect(pictures.count == 2)
+                return RecipeDraft(
+                    seen: WrittenRecipe(title: "Fries", ingredients: [.init(quantity: "2", name: "potatoes")])
+                )
+            }
+        }
+        let id = UUID()
+        try library.addMemo(id, from: .link(address))
+        memos.process(id)
+        let draft = try #require(try await drafted(id, in: library).draft)
+        #expect(draft.isFromPictures == true)
+        #expect(draft.content.notes.contains("estimates"))
+        _ = try library.finishMemo(id, as: draft.content, openFlags: [])
+        #expect(library.stills(ofMemo: id).isEmpty)
+    }
+
+    @Test func `pictures wait until the person agrees`() async throws {
+        let library = try temporaryLibrary()
+        var models = models(page: silent)
+        models.watch = { _ in WatchedVideo(stills: [Data([1])]) }
+        let memos = MemoPipeline(library: library, models: models)
+        let id = UUID()
+        try library.addMemo(id, from: .link(address))
+        memos.process(id)
+        #expect(try await drafted(id, in: library).problem == .needsPictures)
+        while memos.work[id] != nil { try await Task.sleep(for: .milliseconds(10)) }
+        memos.looker = {
+            { _, _ in RecipeDraft(seen: WrittenRecipe(title: "Fries", ingredients: [.init(name: "potatoes")])) }
+        }
+        memos.start(id)
+        #expect(try await drafted(id, in: library).draft?.content.title == "Fries")
     }
 
     // MARK: - From source to draft
@@ -317,5 +446,37 @@ struct RealPageTests {
             print("WORDS \(address)\n  \(page.title)\n  \(page.words.prefix(500))")
         }
         #expect(page.recipe(from: url) != nil || page.words.count > 40)
+    }
+
+    /// The same way as in the app, up to the recipe. Also needs `COMALITO_TEST_SERVER` with a real model.
+    @Test(
+        .enabled(if: ProcessInfo.processInfo.environment["COMALITO_TEST_SERVER"] != nil),
+        arguments: ProcessInfo.processInfo.environment["COMALITO_TEST_PAGES"]?.split(separator: " ").map(String.init)
+            ?? []
+    )
+    func `writes a recipe from the page`(address: String) async throws {
+        let server = try #require(URL(string: ProcessInfo.processInfo.environment["COMALITO_TEST_SERVER"] ?? ""))
+        let api = API(baseURL: server, account: nil)
+        _ = try await api.signInForDevelopment(name: String(UUID().uuidString.prefix(8)))
+        let library = try temporaryLibrary()
+        let memos = MemoPipeline(library: library)
+        memos.server = { { try await api.write($0) } }
+        memos.looker = { { try await api.look(at: $0, with: $1) } }
+        let id = UUID()
+        try library.addMemo(id, from: .link(try #require(URL(string: address))))
+        let start = Date.now
+        memos.process(id)
+        while memos.work[id] != nil { try await Task.sleep(for: .milliseconds(100)) }
+        let memo = try #require(library.memo(id))
+        let draft = try #require(memo.draft)
+        let way = draft.isAsPublished == true ? "COPIED" : draft.isFromPictures == true ? "FROM PICTURES" : "FROM WORDS"
+        print(
+            "RECIPE \(address)\n  \(way) \(Int(Date.now.timeIntervalSince(start))) s, \(memo.problem?.rawValue ?? "no problem")"
+        )
+        print("  \(draft.content.title) | serves \(draft.content.servings ?? 0) | \(draft.content.link ?? "-")")
+        for line in draft.content.ingredients { print("  [\(line.amount)] \(line.name)") }
+        for step in draft.content.steps { print("  * \(step.minutes ?? 0) \(step.text)") }
+        print("  NOTES \(draft.content.notes)")
+        #expect(memo.stage == .drafted)
     }
 }
