@@ -161,16 +161,22 @@ import Testing
         #expect(items.map(\.amount) == ["", "2 lb", "1½ kg", ""])
     }
 
-    /// The store that build 8 left on phones.
-    @Test func `opens a library from the first release and keeps everything`() throws {
+    /// What earlier releases left on phones: build 8, and build 14, which was the first with groceries.
+    @Test(arguments: [("StoreV1", 7, 28, 0), ("StoreV2", 1, 1, 1)])
+    func `opens a library from an earlier release and keeps everything`(
+        release: String,
+        recipes: Int,
+        meals: Int,
+        groceries: Int
+    ) throws {
         let folder = URL.temporaryDirectory.appending(path: "ComalitoTests/\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let old = try #require(Bundle.module.url(forResource: "Fixtures/StoreV1/library", withExtension: "store"))
+        let old = try #require(Bundle.module.url(forResource: "Fixtures/\(release)/library", withExtension: "store"))
         try FileManager.default.copyItem(at: old, to: folder.appending(path: "library.store"))
         let library = try Library(folder: folder, accountID: "me")
-        #expect(library.fetch(.init(predicate: #Predicate<RecipeRecord> { _ in true })).count == 7)
-        #expect(library.fetch(.init(predicate: #Predicate<MealRecord> { _ in true })).count == 28)
+        #expect(library.fetch(.init(predicate: #Predicate<RecipeRecord> { !$0.isAtHome })).count == recipes)
+        #expect(library.fetch(.init(predicate: #Predicate<MealRecord> { !$0.isHiddenAtHome })).count == meals)
         try library.addGroceries([Grocery(name: "rice")])
-        #expect(library.fetch(.init(predicate: #Predicate<GroceryRecord> { _ in true })).count == 1)
+        #expect(library.fetch(.init(predicate: #Predicate<GroceryRecord> { !$0.isShared })).count == groceries + 1)
     }
 }

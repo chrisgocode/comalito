@@ -26,18 +26,15 @@ import SwiftData
         }
         // One schema object for every library, because SwiftData traps when the same models are registered twice.
         container = try ModelContainer(
-            for: Self.schema,
-            migrationPlan: StoreMigrations.self,
+            for: Store.schema,
             configurations: ModelConfiguration(
-                schema: Self.schema,
+                schema: Store.schema,
                 url: folder.appending(path: "library.store"),
                 cloudKitDatabase: .none
             )
         )
         container.mainContext.autosaveEnabled = false
     }
-
-    private static let schema = Schema(versionedSchema: StoreV2.self)
 
     // MARK: - Recipes
 
@@ -63,6 +60,7 @@ import SwiftData
             reason: reason?.trimmed(to: 500).nonEmpty,
             createdAt: now
         )
+        if existing?.isMine == false { version.authorID = me }
         context.insert(version)
         let record: RecipeRecord
         if let existing {
@@ -79,6 +77,7 @@ import SwiftData
             context.insert(record)
         }
         queue(save: version, of: record)
+        if existing == nil, household?.takesNewRecipes == true { putAtHome(record, true) }
         try commit()
         return version.id
     }
@@ -98,8 +97,9 @@ import SwiftData
 
     /// Hides it now and erases it after 30 days. Its meals stay.
     public func deleteRecipe(_ id: UUID) throws {
-        guard let recipe = recipe(id), recipe.deletedAt == nil else { return }
+        guard let recipe = recipe(id), recipe.deletedAt == nil, recipe.isMine else { return }
         recipe.deletedAt = .now
+        recipe.isAtHome = false
         recipe.publicationState = nil
         recipe.liveVersionID = nil
         recipe.livePhotoID = nil
@@ -117,6 +117,7 @@ import SwiftData
     /// For sorting by last opened. Not synced, so it isn't worth a version.
     public func markOpened(_ id: UUID) throws {
         recipe(id)?.openedAt = .now
+        recipe(id)?.isNewAtHome = false
         try context.save()
     }
 
@@ -151,9 +152,17 @@ import SwiftData
     /// Every change to ingredients and steps with its reason, newest first.
     public func changes(in recipe: RecipeRecord) -> [DatedChange] {
         let history = history(of: recipe)
+        let isShared = recipe.isAtHome || !recipe.isMine || history.contains { $0.authorID != nil }
         return zip(history, history.dropFirst()).flatMap { newer, older in
-            RecipeChange.between(older.content, newer.content).map {
-                DatedChange(versionID: newer.id, change: $0, reason: newer.reason, date: newer.createdAt)
+            let author = isShared ? author(of: newer, in: recipe) : nil
+            return RecipeChange.between(older.content, newer.content).map {
+                DatedChange(
+                    versionID: newer.id,
+                    change: $0,
+                    reason: newer.reason,
+                    date: newer.createdAt,
+                    author: author
+                )
             }
         }
     }
@@ -170,6 +179,8 @@ import SwiftData
         public var photoID: UUID?
         public var crop: PhotoCrop?
         public var rim: Rim
+        /// The others at home don't see it.
+        public var isHiddenAtHome = false
 
         public init(
             recipeID: UUID? = nil,
@@ -202,6 +213,7 @@ import SwiftData
                 crop: meal.crop,
                 rim: meal.rim
             )
+            isHiddenAtHome = meal.isHiddenAtHome
         }
     }
 
@@ -211,7 +223,8 @@ import SwiftData
         _ entry: MealEntry,
         nextTime: (content: RecipeContent, reason: String?)? = nil
     ) throws {
-        let meal = meal(id) ?? MealRecord(id: id)
+        let existing = meal(id)
+        let meal = existing ?? MealRecord(id: id)
         guard meal.schema <= SyncSchema.current else { return }
         let linked = entry.recipeID.flatMap { recipe($0) }
         meal.recipeID = entry.recipeID
@@ -224,10 +237,13 @@ import SwiftData
         meal.photoID = entry.photoID
         meal.crop = entry.crop
         meal.rim = entry.rim
+        meal.isHiddenAtHome = entry.isHiddenAtHome
+        if entry.isHiddenAtHome { meal.schema = max(meal.schema, 3) }
         // Always later than what it replaces, even if the clock was set back.
         meal.updatedAt = max(.now, meal.updatedAt.addingTimeInterval(0.001))
         context.insert(meal)
         queue(save: meal)
+        if existing == nil { markCooked(meal) }
         if let nextTime, let linked {
             // Commits the meal too.
             if try saveRecipe(linked.id, nextTime.content, reason: nextTime.reason) != nil { return }
@@ -415,7 +431,7 @@ import SwiftData
         queue(change, id: change.id, recordID: recipeID, isRecipe: true)
     }
 
-    private func queue(save meal: MealRecord) {
+    func queue(save meal: MealRecord) {
         let change = Wire.SaveMeal(
             id: UUID(),
             mealId: meal.id,
@@ -429,7 +445,8 @@ import SwiftData
                 stars: meal.stars,
                 note: meal.note,
                 crop: meal.crop,
-                rim: meal.rim
+                rim: meal.rim,
+                hidden: meal.isHiddenAtHome ? true : nil
             ),
             updatedAt: meal.updatedAt.milliseconds
         )
@@ -449,9 +466,10 @@ import SwiftData
     /// Queues every record. The server skips what it already has, so this repairs anything it is missing.
     func queueEverything() throws {
         for change in fetch(FetchDescriptor<OutboxRecord>()) { context.delete(change) }
-        for recipe in fetch(FetchDescriptor<RecipeRecord>()) where !recipe.isReadOnly {
+        for recipe in fetch(FetchDescriptor<RecipeRecord>()) where !recipe.isReadOnly && recipe.isMine {
             for version in history(of: recipe).reversed() { queue(save: version, of: recipe) }
             if recipe.deletedAt != nil { queueCommand(.delete, recipe.id) }
+            if recipe.isAtHome { putAtHome(recipe, true) }
         }
         for meal in fetch(FetchDescriptor<MealRecord>())
         where meal.schema <= SyncSchema.current && meal.deletedAt == nil {
@@ -475,6 +493,8 @@ import SwiftData
                 if !files.fileExists(atPath: target.path) { try files.copyItem(at: file, to: target) }
             }
         }
+        // What others at home own can't come along under its own ID, so this makes copies first.
+        try other.keepCopiesOfOthers()
         for old in other.fetch(FetchDescriptor<VersionRecord>()) where version(old.id) == nil {
             let copy = VersionRecord(
                 id: old.id,
@@ -485,6 +505,8 @@ import SwiftData
                 createdAt: old.createdAt
             )
             copy.schema = old.schema
+            copy.authorID = old.authorID
+            copy.authorName = old.authorName
             context.insert(copy)
         }
         for old in other.fetch(FetchDescriptor<RecipeRecord>()) where recipe(old.id) == nil && old.deletedAt == nil {
@@ -547,6 +569,9 @@ import SwiftData
         try context.delete(model: MemoRecord.self)
         try context.delete(model: GroceryRecord.self)
         try context.delete(model: PlanRecord.self)
+        try context.delete(model: HouseholdRecord.self)
+        try context.delete(model: PersonRecord.self)
+        try context.delete(model: PlateRecord.self)
         try context.delete(model: OutboxRecord.self)
         try context.delete(model: SyncRecord.self)
         try context.save()
@@ -592,8 +617,11 @@ extension Library {
     /// Finishes what deleting promised: after 30 days the recipe and its versions are gone from this phone too.
     func eraseOldDeletions(now: Date = .now) throws {
         let cutoff = now.addingTimeInterval(-30 * 86_400)
-        let old = fetch(FetchDescriptor<RecipeRecord>(predicate: #Predicate { $0.deletedAt != nil }))
-            .filter { ($0.deletedAt ?? now) < cutoff }
+        // Also what somebody took out of the cookbook, once there was time to keep a copy.
+        let old = fetch(
+            FetchDescriptor<RecipeRecord>(predicate: #Predicate { $0.deletedAt != nil || $0.leftHomeAt != nil })
+        )
+        .filter { ($0.deletedAt ?? $0.leftHomeAt ?? now) < cutoff }
         for recipe in old {
             let id = recipe.id
             try context.delete(model: VersionRecord.self, where: #Predicate { $0.recipeID == id })

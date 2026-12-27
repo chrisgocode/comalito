@@ -13,6 +13,17 @@ public struct Grocery: Hashable, Identifiable, Sendable {
     public var planID: UUID?
     /// Kept on its own line, although it looks like something else on the list.
     public var isApart = false
+    /// Who did what with it, when a household shares the list.
+    public var home: Home?
+
+    public struct Home: Hashable, Sendable {
+        public var addedBy: UUID?
+        public var changedBy: UUID?
+        public var checkedBy: UUID?
+        public var checkedAt: Date?
+        /// What it said before somebody else changed the amount.
+        public var amountBefore: String?
+    }
 
     public init(
         id: UUID = UUID(),

@@ -15,6 +15,17 @@ import SwiftData
     var schema: Int
     var updatedAt: Date
     public internal(set) var deletedAt: Date?
+    /// Someone said it belongs on its own line.
+    var isApart = false
+    /// The household's, not only this person's.
+    public internal(set) var isShared = false
+    /// When it was last ticked or unticked. Its own clock, so a tick and a new amount can't undo each other.
+    var checkedAt: Date?
+    var addedBy: UUID?
+    var changedBy: UUID?
+    var checkedBy: UUID?
+    /// What it said before somebody else at home changed the amount.
+    var amountBefore: String?
 
     init(_ item: Grocery, addedAt: Date = .now) {
         id = item.id
@@ -26,6 +37,7 @@ import SwiftData
         recipeTitle = item.recipeTitle
         planID = item.planID
         self.addedAt = addedAt
+        isApart = item.isApart
         schema = SyncSchema.first
         updatedAt = .distantPast
     }
@@ -36,7 +48,7 @@ import SwiftData
     }
 
     public var item: Grocery {
-        Grocery(
+        var item = Grocery(
             id: id,
             name: name,
             amount: amount,
@@ -46,6 +58,17 @@ import SwiftData
             recipeTitle: recipeTitle,
             planID: planID
         )
+        item.isApart = isApart
+        if isShared {
+            item.home = .init(
+                addedBy: addedBy,
+                changedBy: changedBy,
+                checkedBy: checkedBy,
+                checkedAt: checkedAt,
+                amountBefore: amountBefore
+            )
+        }
+        return item
     }
 }
 
@@ -64,6 +87,11 @@ import SwiftData
     var schema: Int
     var updatedAt: Date
     public internal(set) var deletedAt: Date?
+    /// The household's, not only this person's.
+    public internal(set) var isShared = false
+    /// Who is going to cook it, and who did.
+    public internal(set) var cookID: UUID?
+    public internal(set) var cookedByID: UUID?
 
     init(id: UUID, day: Day, title: String) {
         self.id = id

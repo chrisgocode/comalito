@@ -18,6 +18,7 @@ extension Library {
         guard record.schema < SyncSchema.current else { return }
         record.schema = SyncSchema.current
         record.cursor = 0
+        household?.cursor = 0
         try context.save()
     }
 
@@ -32,6 +33,7 @@ extension Library {
             return false
         }
         record.cursor = 0
+        household?.cursor = 0
         try queueEverything()
         return true
     }
@@ -55,7 +57,11 @@ extension Library {
 
     /// How many changes the server refused for good. Shown as "Not synced".
     public var refusedChanges: Int {
-        (try? context.fetchCount(FetchDescriptor<OutboxRecord>(predicate: #Predicate { $0.refusal != nil }))) ?? 0
+        let left = Self.leftHome
+        return
+            (try? context.fetchCount(
+                FetchDescriptor<OutboxRecord>(predicate: #Predicate { $0.refusal != nil && $0.refusal != left })
+            )) ?? 0
     }
 
     func record(_ results: [Wire.PushReply.Result]) throws {
@@ -75,7 +81,7 @@ extension Library {
                 if result.code == "duplicate_version" {
                     context.delete(change)
                 } else {
-                    change.refusal = result.code ?? "invalid"
+                    refused(change, result.code ?? "invalid")
                 }
             }
         }
@@ -94,7 +100,7 @@ extension Library {
                 case .meal(let meal): apply(meal)
                 case .photo(let photo): apply(photo)
                 case .publication(let publication): apply(publication)
-                case .entry(let entry): apply(entry)
+                case .entry(let entry): apply(entry, isShared: false)
                 case .unknown: break
                 }
             }
@@ -111,8 +117,14 @@ extension Library {
             != nil
     }
 
-    private func apply(_ item: Wire.Version) {
-        guard version(item.id) == nil else { return }
+    func apply(_ item: Wire.Version) {
+        if let known = version(item.id) {
+            // A name may have changed, or been erased with its account.
+            if let author = item.authorId, author != me {
+                (known.authorID, known.authorName) = (author, item.authorName)
+            }
+            return
+        }
         let record = VersionRecord(
             id: item.id,
             recipeID: item.recipeId,
@@ -122,6 +134,8 @@ extension Library {
             createdAt: Date(milliseconds: item.createdAt)
         )
         record.schema = item.schema
+        record.authorID = item.authorId
+        record.authorName = item.authorName
         context.insert(record)
     }
 
@@ -147,11 +161,14 @@ extension Library {
         record.forkedName = item.forkedName
         record.updatedAt = Date(milliseconds: item.updatedAt)
         record.deletedAt = item.deletedAt.map { Date(milliseconds: $0) }
+        // Whatever is in this person's own stream is theirs.
+        record.ownerID = nil
+        if let original = item.copiedFrom { replace(original, with: record) }
         settle(record)
     }
 
     /// Shows the server's version, unless an edit made here is still on its way there.
-    private func settle(_ record: RecipeRecord) {
+    func settle(_ record: RecipeRecord) {
         guard !isWaitingToSend(record.id), let id = record.serverVersionID, let version = version(id) else { return }
         if record.versionID != id || record.schema != version.schema {
             record.show(version.content, version: id, schema: version.schema)
@@ -159,12 +176,37 @@ extension Library {
         if record.conflictVersionID == id { record.conflictVersionID = nil }
     }
 
-    /// After sending: a recipe whose edit lost now takes the version that won, which may have arrived earlier.
+    /// After sending: a recipe whose edit lost takes the version that won, which may have arrived earlier. Then what
+    /// both changed is put together and saved on top of it.
     func settleRecipes() throws {
         for recipe in fetch(FetchDescriptor<RecipeRecord>(predicate: #Predicate { $0.conflictVersionID != nil })) {
             settle(recipe)
+            try putTogether(recipe)
         }
         try context.save()
+    }
+
+    /// Without a version both started from, the notice stays and the lost edit can be opened from it.
+    private func putTogether(_ recipe: RecipeRecord) throws {
+        guard let lost = recipe.conflictVersionID, lost != recipe.versionID, recipe.deletedAt == nil,
+            !recipe.isReadOnly, !isWaitingToSend(recipe.id),
+            let mine = version(lost), let theirs = version(recipe.versionID), let base = ancestor(of: mine, theirs)
+        else { return }
+        let merge = RecipeMerge(base: base.content, mine: mine.content, theirs: theirs.content)
+        recipe.conflictVersionID = nil
+        recipe.questions = merge.questions
+        try saveRecipe(recipe.id, merge.content, reason: mine.reason)
+    }
+
+    private func ancestor(of mine: VersionRecord, _ theirs: VersionRecord) -> VersionRecord? {
+        /// Stops at a repeat, so damaged data can't keep it going.
+        func line(from start: VersionRecord) -> [VersionRecord] {
+            var (line, seen): ([VersionRecord], Set<UUID>) = ([start], [start.id])
+            while let next = line.last?.parentID.flatMap(version), seen.insert(next.id).inserted { line.append(next) }
+            return line
+        }
+        let known = Set(line(from: theirs).map(\.id))
+        return line(from: mine).first { known.contains($0.id) }
     }
 
     private func apply(_ item: Wire.Meal) {
@@ -191,6 +233,7 @@ extension Library {
         record.note = content.note
         record.crop = content.crop
         record.rim = content.rim
+        record.isHiddenAtHome = content.hidden == true
     }
 
     private func apply(_ item: Wire.Photo) {

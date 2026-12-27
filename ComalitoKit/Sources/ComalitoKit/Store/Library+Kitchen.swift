@@ -23,6 +23,9 @@ extension Library {
             // A little apart, so they keep their order.
             let record = GroceryRecord(item, addedAt: now.addingTimeInterval(Double(index) / 1000))
             context.insert(record)
+            record.isShared = household != nil
+            record.addedBy = me
+            record.checkedAt = record.addedAt
             touch(record)
         }
         try commit()
@@ -42,7 +45,23 @@ extension Library {
     }
 
     public func checkGroceries(_ ids: [UUID], _ isChecked: Bool) throws {
-        try changeGroceries(ids) { $0.isChecked = isChecked }
+        for record in editable(ids) where record.isChecked != isChecked {
+            record.isChecked = isChecked
+            record.checkedBy = me
+            record.amountBefore = nil
+            record.checkedAt = max(.now, (record.checkedAt ?? record.updatedAt).addingTimeInterval(0.001))
+            queue(save: record)
+        }
+        try commit()
+    }
+
+    /// Undoes putting different things on one line, for things that only sound alike. `false` puts them together again.
+    public func keepApart(_ ids: [UUID], _ isApart: Bool = true) throws {
+        try changeGroceries(ids) {
+            $0.isApart = isApart
+            // An older app would lose it.
+            $0.schema = max($0.schema, 3)
+        }
     }
 
     public func moveGroceries(_ ids: [UUID], to aisle: Aisle) throws {
@@ -57,6 +76,7 @@ extension Library {
             if Aisle.of($0.name) != Aisle.of(name) { $0.aisle = text.aisle }
             $0.name = name
             $0.amount = text.amount.trimmed(to: 60)
+            $0.amountBefore = nil
         }
     }
 
@@ -70,11 +90,15 @@ extension Library {
     }
 
     private func changeGroceries(_ ids: [UUID], _ change: (GroceryRecord) -> Void) throws {
-        for record in ids.compactMap(grocery) where record.schema <= SyncSchema.current && record.deletedAt == nil {
+        for record in editable(ids) {
             change(record)
             touch(record)
         }
         try commit()
+    }
+
+    private func editable(_ ids: [UUID]) -> [GroceryRecord] {
+        ids.compactMap(grocery).filter { $0.schema <= SyncSchema.current && $0.deletedAt == nil }
     }
 
     // MARK: - Planned meals
@@ -93,7 +117,8 @@ extension Library {
     private func plan(title: String, recipeID: UUID?, on day: Day, servings: Int?) throws -> UUID {
         let record = PlanRecord(id: UUID(), day: day, title: title.trimmed(to: 200).nonEmpty ?? "Meal")
         record.recipeID = recipeID
-        record.servings = servings
+        record.servings = servings ?? (recipeID == nil ? nil : household?.tableSize)
+        record.isShared = household != nil
         context.insert(record)
         touch(record)
         try commit()
@@ -103,6 +128,29 @@ extension Library {
     public func movePlan(_ id: UUID, to day: Day) throws { try changePlans([id]) { $0.day = day } }
 
     public func markPlansShopped(_ ids: [UUID]) throws { try changePlans(ids) { $0.hasGroceries = true } }
+
+    /// Who is going to cook it. Nobody yet is fine too.
+    public func setCook(_ id: UUID, _ person: UUID?) throws {
+        try changePlans([id]) {
+            $0.cookID = person
+            // An older app would lose it.
+            $0.schema = max($0.schema, 3)
+        }
+    }
+
+    /// The others see in the week that it is done, and by whom.
+    func markCooked(_ meal: MealRecord) {
+        let day = Day(meal.cookedAt).text
+        guard household != nil else { return }
+        for record in fetch(FetchDescriptor<PlanRecord>(predicate: #Predicate { $0.dayText == day && $0.isShared }))
+        where record.deletedAt == nil && record.cookedByID == nil && record.schema <= SyncSchema.current
+            && (record.recipeID == nil ? record.title == meal.title : record.recipeID == meal.recipeID)
+        {
+            record.cookedByID = me
+            record.schema = max(record.schema, 3)
+            touch(record)
+        }
+    }
 
     /// What was put on the list for it stays there: it may be half bought.
     public func removePlan(_ id: UUID) throws {
@@ -127,6 +175,7 @@ extension Library {
     private func touch(_ record: GroceryRecord) {
         // Always later than what it replaces, even if the clock was set back.
         record.updatedAt = max(.now, record.updatedAt.addingTimeInterval(0.001))
+        record.changedBy = me
         queue(save: record)
     }
 
@@ -144,7 +193,9 @@ extension Library {
             recipeId: record.recipeID,
             recipeTitle: record.recipeTitle,
             planId: record.planID,
-            addedAt: record.addedAt.milliseconds
+            addedAt: record.addedAt.milliseconds,
+            checkedAt: record.checkedAt?.milliseconds,
+            apart: record.isApart ? true : nil
         )
         queue(.grocery, record.id, record.schema, content, record.updatedAt)
     }
@@ -155,7 +206,9 @@ extension Library {
             recipeId: record.recipeID,
             title: record.title,
             servings: record.servings,
-            groceriesAdded: record.hasGroceries
+            groceriesAdded: record.hasGroceries,
+            cookId: record.cookID,
+            cookedBy: record.cookedByID
         )
         queue(.plan, record.id, record.schema, content, record.updatedAt)
     }
@@ -212,30 +265,46 @@ extension Library {
 
     // MARK: - Receiving
 
-    func apply(_ item: Wire.Entry) {
+    /// `isShared` says which list it came from: the household's, or this person's own.
+    func apply(_ item: Wire.Entry, isShared: Bool) {
         let updatedAt = Date(milliseconds: item.updatedAt)
         let deletedAt = item.deletedAt.map { Date(milliseconds: $0) }
         /// A later change made here is still on its way.
-        func isOlder(than mine: Date) -> Bool {
-            isWaitingToSend(item.id) && deletedAt == nil && mine.milliseconds > item.updatedAt
+        func isOlder(than mine: Date, _ theirs: Date? = nil) -> Bool {
+            isWaitingToSend(item.id) && deletedAt == nil
+                && mine.milliseconds > (theirs?.milliseconds ?? item.updatedAt)
         }
         switch item.content {
         case .grocery(let content):
             let existing = grocery(item.id)
-            if let existing, isOlder(than: existing.updatedAt) { return }
             let grocery = Grocery(id: item.id, name: content.name)
             let record = existing ?? GroceryRecord(grocery, addedAt: Date(milliseconds: content.addedAt))
             if existing == nil { context.insert(record) }
+            record.isShared = isShared
+            record.deletedAt = deletedAt
+            // The text and the tick each keep the later change, the same way the server puts them together.
+            let checkedAt = Date(milliseconds: content.checkedAt ?? item.updatedAt)
+            if existing == nil || !isOlder(than: record.checkedAt ?? record.updatedAt, checkedAt) {
+                record.isChecked = content.checked
+                record.checkedAt = checkedAt
+                record.checkedBy = content.checkedBy
+                if content.checked { record.amountBefore = nil }
+            }
+            guard existing == nil || !isOlder(than: record.updatedAt) else { return }
+            if existing != nil, isShared, !content.checked, content.changedBy != me, record.amount != content.amount {
+                record.amountBefore = record.amount
+            }
             record.name = content.name
             record.amount = content.amount
             record.aisle = content.aisle
-            record.isChecked = content.checked
             record.recipeID = content.recipeId
             record.recipeTitle = content.recipeTitle
             record.planID = content.planId
+            record.isApart = content.apart == true
+            record.addedBy = content.addedBy
+            record.changedBy = content.changedBy
             record.schema = item.schema
             record.updatedAt = updatedAt
-            record.deletedAt = deletedAt
         case .plan(let content):
             let existing = plan(item.id)
             if let existing, isOlder(than: existing.updatedAt) { return }
@@ -246,6 +315,9 @@ extension Library {
             record.title = content.title
             record.servings = content.servings
             record.hasGroceries = content.groceriesAdded
+            record.cookID = content.cookId
+            record.cookedByID = content.cookedBy
+            record.isShared = isShared
             record.schema = item.schema
             record.updatedAt = updatedAt
             record.deletedAt = deletedAt
@@ -260,6 +332,8 @@ extension Library {
     func absorbKitchen(of other: Library) {
         for old in other.groceryRecords where grocery(old.id) == nil {
             let copy = GroceryRecord(old.item, addedAt: old.addedAt)
+            copy.schema = old.schema
+            copy.checkedAt = old.checkedAt
             context.insert(copy)
             touch(copy)
         }

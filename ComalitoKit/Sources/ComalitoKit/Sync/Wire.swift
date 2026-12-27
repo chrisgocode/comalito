@@ -35,6 +35,14 @@ enum Wire {
         var recipeId: UUID
     }
 
+    /// Puts one of their own recipes in the household's cookbook, or takes it out.
+    struct SetAtHome: Encodable {
+        let type = "recipe.home"
+        var id: UUID
+        var recipeId: UUID
+        var home: Bool
+    }
+
     struct SaveMeal: Encodable {
         let type = "meal.save"
         var id: UUID
@@ -79,6 +87,12 @@ enum Wire {
         var recipeTitle: String?
         var planId: UUID?
         var addedAt: Int
+        var checkedAt: Int?
+        var apart: Bool?
+        // Written by the server, which knows who sent it.
+        var addedBy: UUID?
+        var changedBy: UUID?
+        var checkedBy: UUID?
     }
 
     struct PlanContent: Codable {
@@ -87,6 +101,8 @@ enum Wire {
         var title: String
         var servings: Int?
         var groceriesAdded: Bool
+        var cookId: UUID?
+        var cookedBy: UUID?
     }
 
     struct MealContent: Codable {
@@ -98,6 +114,7 @@ enum Wire {
         var note: String
         var crop: PhotoCrop?
         var rim: Rim
+        var hidden: Bool?
     }
 
     struct PushReply: Decodable {
@@ -151,6 +168,8 @@ enum Wire {
         var forkedRecipeId: UUID?
         var forkedVersionId: UUID?
         var forkedName: String?
+        /// The recipe at home that this one was copied from when somebody left.
+        var copiedFrom: UUID?
         var createdAt: Int
         var updatedAt: Int
         var deletedAt: Int?
@@ -164,6 +183,8 @@ enum Wire {
         var content: RecipeContent
         var reason: String?
         var createdAt: Int
+        var authorId: UUID?
+        var authorName: String?
     }
 
     struct Meal: Decodable {
@@ -233,6 +254,78 @@ enum Wire {
         var liveVersionId: UUID?
         var livePhotoId: UUID?
         var hidden: Int
+    }
+}
+
+// MARK: - What a household shares
+
+extension Wire {
+    struct HomeReply: Decodable {
+        var epoch: String
+        /// Nothing when this person isn't in one, or not any more.
+        var household: Household?
+        var cursor: Int
+        var more: Bool
+        var items: [HomeItem]
+    }
+
+    struct Household: Decodable {
+        var id: UUID
+        var name: String
+        var tableSize: Int?
+        var startedBy: UUID
+    }
+
+    enum HomeItem: Decodable {
+        case person(HomePerson)
+        case version(Version)
+        case recipe(HomeRecipe)
+        case plate(Plate)
+        case entry(Entry)
+        case unknown
+
+        private enum Key: CodingKey { case kind }
+
+        init(from decoder: any Decoder) throws {
+            switch try decoder.container(keyedBy: Key.self).decode(String.self, forKey: .kind) {
+            case "person": self = .person(try HomePerson(from: decoder))
+            case "version": self = .version(try Version(from: decoder))
+            case "recipe": self = .recipe(try HomeRecipe(from: decoder))
+            case "plate": self = .plate(try Plate(from: decoder))
+            case "entry": self = try Entry(reading: decoder).map { .entry($0) } ?? .unknown
+            default: self = .unknown
+            }
+        }
+    }
+
+    struct HomePerson: Decodable {
+        var id: UUID
+        var name: String?
+        var showsPlates: Int
+        var joinedAt: Int
+        var leftAt: Int?
+    }
+
+    /// A recipe in the cookbook. Once it was taken out, only `removedAt` and what replaced it are said.
+    struct HomeRecipe: Decodable {
+        var id: UUID
+        var ownerId: UUID?
+        var versionId: UUID?
+        var createdAt: Int?
+        var updatedAt: Int?
+        var removedAt: Int?
+        var replacedBy: UUID?
+    }
+
+    struct Plate: Decodable {
+        var id: UUID
+        var userId: UUID
+        var recipeId: UUID
+        var photoId: UUID?
+        var crop: PhotoCrop?
+        var title: String
+        var cookedAt: Int
+        var removedAt: Int?
     }
 }
 
