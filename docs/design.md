@@ -157,7 +157,8 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 - *From photos or video:* take photos of paper, or choose up to 6. One video at a time.
 - A page that spells out its recipe is copied exactly and is ready in seconds. Everything else is written from the caption, subtitles or words shown.
 - "Saved from recipetineats.com" stays on the recipe and opens the page. Share sends that page.
-- No recipe found: the link is kept, with Open the page and Write it yourself.
+- A caption that says where the recipe is ("on my blog") is followed there, and that recipe is copied. The recipe then links to the blog, with "Found on instagram.com" underneath. Otherwise the page's video is watched: "Watching the video".
+- No recipe found: the link is kept, with Open the page, Try again and Write it yourself. Every word that was found is shown, never cut short.
 
 **Cook mode.** Screen stays awake. The dial shows only on a step with a duration.
 - *Not started:* unlit ring, Start.

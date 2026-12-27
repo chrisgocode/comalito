@@ -72,6 +72,8 @@ These take the same road as a recording. A `Transcript` marked as written goes t
 
 - **The phone opens the page**, in a hidden web view, never our server. Sites block servers, and we would be copying pages on people's behalf.
 - schema.org data in the page becomes the recipe as it is, without a model. Otherwise the text comes from a video's caption and subtitles.
+- **A caption often only says where the recipe is.** `PageLoader.follow` opens the address it names, or searches that site for the dish, for at most 40 seconds. It takes a page only if it is about the same dish and has a recipe or amounts, because old and short links end anywhere.
+- If that finds nothing and the caption has no amounts, `WatchedVideo` downloads the file the page plays, listens to it and reads its screen, then deletes it. Only Instagram's pages say where that file is. TikTok and YouTube have subtitles instead.
 - Photos and the words a video shows are read with Vision, and a video's speech like any recording.
 - **A share extension** hands things over through an App Group folder (`Inbox`). It does no work itself: extensions get little memory and time. The app picks things up when it opens.
 - **A recipe with a `link` can't be published** (decided December 2026). It belongs to whoever wrote the page. The app doesn't offer it, and the server refuses it. The link itself can be shared.
