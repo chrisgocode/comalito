@@ -9,13 +9,11 @@ struct SignInView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var nonce = Self.makeNonce()
-    @State private var isWorking = false
-    @State private var problem: LocalizedStringKey?
 
     var body: some View {
-        if model.session.account != nil, model.session.sync?.state != .signedOut {
+        if case .betterRecipes = request.reason {
+            offer
+        } else if model.isSignedIn {
             NavigationStack { ProfileEditor { Task { await model.continueSignIn() } } }
         } else {
             signIn
@@ -31,31 +29,11 @@ struct SignInView: View {
                     "You don’t need an account to talk, cook or keep recipes. The recipes on this iPhone move into your account."
                 )
                 .type(.body).foregroundStyle(Color.secondaryInk)
-                if let problem { Text(problem).type(.body).foregroundStyle(Color.destructive) }
                 VStack(spacing: 4) {
-                    SignInWithAppleButton(.signIn) { request in
-                        request.requestedScopes = [.fullName]
-                        request.nonce = SHA256.hash(data: Data(nonce.utf8)).map { String(format: "%02x", $0) }.joined()
-                    } onCompletion: { result in
-                        finish(result)
-                    }
-                    .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-                    .id(colorScheme)
-                    .frame(height: 54)
-                    .clipShape(.capsule)
-                    #if DEBUG && targetEnvironment(simulator)
-                        Button("Use a test account") {
-                            // Launching with `-testAccount Beto` signs in as someone else.
-                            let name = UserDefaults.standard.string(forKey: "testAccount") ?? "Elena"
-                            run { try await model.session.signInForDevelopment(name: name) }
-                        }
-                        .type(.button).frame(minHeight: 48)
-                    #endif
+                    AppleSignIn { await model.continueSignIn() }
                     Button("Not now") { dismiss() }.type(.button).frame(minHeight: 48)
                 }
                 .frame(maxWidth: .infinity)
-                .disabled(isWorking)
-                .overlay { if isWorking { ProgressView() } }
                 .padding(.top, 12)
             }
             .foregroundStyle(Color.ink)
@@ -67,13 +45,36 @@ struct SignInView: View {
         .presentationDetents([.medium, .large])
     }
 
+    /// Agreeing to the server, for people who said no or weren't asked before.
+    private var offer: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                ServerOffer(title: "Better recipes from your stories")
+                VStack(spacing: 4) {
+                    if model.isSignedIn {
+                        Button("Use Comal’s server") { Task { await model.continueSignIn() } }.buttonStyle(.primary)
+                    } else {
+                        AppleSignIn { await model.continueSignIn() }
+                    }
+                    Button("Not now") { dismiss() }.type(.button).frame(minHeight: 48)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .foregroundStyle(Color.ink)
+            .padding(Space.margin)
+            .padding(.top, 14)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color.ground)
+    }
+
     private var title: LocalizedStringKey {
         switch request.reason {
         case .publish: "Sign in to publish"
         case .follow(let name): "Sign in to follow \(name)"
         case .makeItMine: "Sign in to make it yours"
         case .sendWords: "Sign in to send the words"
-        case .friends: "Sign in to Comal"
+        case .friends, .betterRecipes: "Sign in to Comal"
         }
     }
 
@@ -83,6 +84,49 @@ struct SignInView: View {
         case .sendWords: "The server writes a recipe only for people it knows, so nobody can misuse it."
         default: "Your recipes stay yours, and the same on all your devices."
         }
+    }
+}
+
+/// The system's button, and signing in with it.
+struct AppleSignIn: View {
+    /// On the iron, which is dark in both appearances.
+    var isOnIron = false
+    /// Runs once signed in.
+    var done: () async -> Void
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var nonce = Self.makeNonce()
+    @State private var isWorking = false
+    @State private var problem: LocalizedStringKey?
+
+    var body: some View {
+        VStack(spacing: 4) {
+            if let problem {
+                Text(problem).type(.supporting).foregroundStyle(isOnIron ? Color.onIron : Color.destructive)
+                    .multilineTextAlignment(.center).padding(.bottom, 4)
+            }
+            SignInWithAppleButton(.signIn) { request in
+                request.requestedScopes = [.fullName]
+                request.nonce = SHA256.hash(data: Data(nonce.utf8)).map { String(format: "%02x", $0) }.joined()
+            } onCompletion: { result in
+                finish(result)
+            }
+            .signInWithAppleButtonStyle(isOnIron || colorScheme == .dark ? .white : .black)
+            .id(colorScheme)
+            .frame(height: 54)
+            .clipShape(.capsule)
+            #if DEBUG && targetEnvironment(simulator)
+                Button("Use a test account") {
+                    // Launching with `-testAccount Beto` signs in as someone else.
+                    let name = UserDefaults.standard.string(forKey: "testAccount") ?? "Elena"
+                    run { try await model.session.signInForDevelopment(name: name) }
+                }
+                .type(.button).frame(minHeight: 44)
+            #endif
+        }
+        .disabled(isWorking)
+        .overlay { if isWorking { ProgressView() } }
     }
 
     private static func makeNonce() -> String {
@@ -116,7 +160,7 @@ struct SignInView: View {
             do {
                 try await signIn()
                 model.libraryChanged()
-                await model.continueSignIn()
+                await done()
             } catch {
                 problem = "Comal couldn’t sign you in. Check your connection and try again."
                 nonce = Self.makeNonce()
@@ -168,7 +212,7 @@ struct ProfileEditor: View {
         }
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
         .onAppear {
-            name = model.session.account?.name ?? model.session.suggestedName ?? ""
+            name = model.session.account?.name ?? model.session.account?.suggestedName ?? ""
             handle = model.session.account?.handle ?? suggestedHandle
         }
         .onChange(of: handle) { _, new in handle = Self.clean(new) }

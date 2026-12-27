@@ -487,46 +487,49 @@ private struct CannotWriteView: View {
     var problem: MemoRecord.Problem
 
     @Environment(AppModel.self) private var model
-    @AppStorage(SettingsView.alwaysSendsWords) private var alwaysSends = false
     @State private var isSending = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Message(title: title, text: explanation) {
-                    if problem != .cannotWrite {
+                    if problem != .cannotWrite || model.usesServer {
                         Button("Try again") { model.write(memo.id) }.buttonStyle(.secondaryFill).padding(.top, 8)
                     }
                 }
-                Text("Or let Comal’s server write it from your words. The recording stays on this iPhone.")
-                    .type(.body).foregroundStyle(Color.secondaryInk)
-                SectionTitle("What is sent")
-                Text(memo.transcript.map(RecipeWriter.wordsToSend) ?? "")
-                    .type(.body)
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.fill, in: .rect(cornerRadius: 14))
+                if !model.usesServer {
+                    Text("Or let Comal’s server write it from your words. The recording stays on this iPhone.")
+                        .type(.body).foregroundStyle(Color.secondaryInk)
+                    SectionTitle("What is sent")
+                    Text(memo.transcript.map(RecipeWriter.wordsToSend) ?? "")
+                        .type(.body)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.fill, in: .rect(cornerRadius: 14))
+                }
             }
             .foregroundStyle(Color.ink)
             .padding(Space.margin)
         }
         .safeAreaBar(edge: .bottom) {
             VStack(spacing: 4) {
-                Button(action: send) {
-                    if isSending { ProgressView().tint(Color.onAction) } else { Text("Send the words") }
+                if !model.usesServer {
+                    Button(action: send) {
+                        if isSending { ProgressView().tint(Color.onAction) } else { Text("Send the words") }
+                    }
+                    .buttonStyle(.primary).disabled(isSending)
                 }
-                .buttonStyle(.primary).disabled(isSending)
                 Button("Write it yourself") { model.save { try model.session.memos.writeByHand(memo.id) } }
                     .type(.button).foregroundStyle(Color.ink).frame(minHeight: 48)
             }
             .padding(.horizontal, Space.margin)
         }
         .toolbar { ToolbarItem(placement: .cancellationAction) { DeleteMemoButton(id: memo.id) } }
-        .task { if alwaysSends, model.session.account != nil { send() } }
     }
 
     private var title: LocalizedStringKey {
-        switch problem {
+        if model.usesServer { return "The recipe isn’t written yet" }
+        return switch problem {
         case .appleIntelligenceOff: "Apple Intelligence is off"
         case .waitingForWriter: "Your iPhone is still getting ready"
         case .writingFailed: "Your iPhone couldn’t write this one"
@@ -535,7 +538,11 @@ private struct CannotWriteView: View {
     }
 
     private var explanation: LocalizedStringKey {
-        switch problem {
+        if model.usesServer {
+            return
+                "Comal’s server didn’t answer. Your recording and its words are safe on this iPhone. Comal tries again when you open it, or now if you like."
+        }
+        return switch problem {
         case .appleIntelligenceOff:
             "Your iPhone needs it to write recipes. Turn it on in Settings, under Apple Intelligence & Siri. Comal goes on when you come back."
         case .waitingForWriter:

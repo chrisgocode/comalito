@@ -24,6 +24,8 @@ import UIKit
     struct SignIn: Identifiable {
         enum Reason {
             case publish, follow(String), makeItMine, friends, sendWords
+            /// Let the server write recipes from now on. Also shown to people with an account.
+            case betterRecipes
         }
 
         let id = UUID()
@@ -59,6 +61,19 @@ import UIKit
     var linkedRecipe: LinkedRecipe?
     var problem: LocalizedStringKey?
 
+    /// The first screen, until it was answered once.
+    private(set) var isWelcoming = !UserDefaults.standard.bool(forKey: "welcomed")
+    /// Whether the server writes recipes from people's words. Off until they agree.
+    var sendsWords = UserDefaults.standard.bool(forKey: "sendsWords") {
+        didSet {
+            UserDefaults.standard.set(sendsWords, forKey: "sendsWords")
+            session.sendsWords = sendsWords
+        }
+    }
+    /// The server really does it: they agreed and are signed in.
+    var usesServer: Bool { sendsWords && isSignedIn }
+    var isSignedIn: Bool { session.account != nil && session.sync?.state != .signedOut }
+
     struct LinkedRecipe: Identifiable { var id: UUID }
 
     var library: Library { session.library }
@@ -66,7 +81,15 @@ import UIKit
     init(session: Session) {
         self.session = session
         work = RecipeWork(session: session)
+        session.sendsWords = sendsWords
         session.onMemoStop = { [weak self] in self?.memoStopped($0) }
+    }
+
+    /// Leaves the first screen. Agreeing there is asked for on the screen itself.
+    func welcomed(sendsWords: Bool) {
+        UserDefaults.standard.set(true, forKey: "welcomed")
+        self.sendsWords = sendsWords
+        isWelcoming = false
     }
 
     // MARK: - Recordings
@@ -75,6 +98,15 @@ import UIKit
     func write(_ memo: UUID) {
         session.memos.start(memo)
         work.keepGoing(memo)
+    }
+
+    /// Replaces a draft with a new one from the server, after asking for what that needs.
+    func writeAgain(_ memo: UUID) {
+        let write = { [weak self] () async -> Void in
+            guard let self, save({ try self.session.memos.writeAgain(memo) }) else { return }
+            work.keepGoing(memo)
+        }
+        if usesServer { Task { await write() } } else { signIn = SignIn(reason: .betterRecipes, then: write) }
     }
 
     /// Says so, unless the person is looking at it.
@@ -128,8 +160,7 @@ import UIKit
 
     /// Runs `action` now, or after signing in.
     func signedIn(for reason: SignIn.Reason, needsProfile: Bool = false, _ action: @escaping () async -> Void) {
-        let account = session.account
-        if let account, session.sync?.state != .signedOut, !needsProfile || account.hasProfile {
+        if isSignedIn, !needsProfile || session.account?.hasProfile == true {
             Task { await action() }
         } else {
             signIn = SignIn(reason: reason, needsProfile: needsProfile, then: action)
@@ -140,6 +171,7 @@ import UIKit
     func continueSignIn() async {
         guard let request = signIn, let account = session.account else { return }
         guard !request.needsProfile || account.hasProfile else { return }
+        if case .betterRecipes = request.reason { sendsWords = true }
         signIn = nil
         await request.then()
     }

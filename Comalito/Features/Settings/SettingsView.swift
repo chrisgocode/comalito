@@ -3,13 +3,9 @@ import SwiftData
 import SwiftUI
 
 struct SettingsView: View {
-    /// Whether words go to the server without asking, on phones that can't write recipes themselves.
-    static let alwaysSendsWords = "alwaysSendsWords"
-
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    @AppStorage(alwaysSendsWords) private var alwaysSends = false
     @Query(sort: \MemoRecord.createdAt, order: .reverse) private var memos: [MemoRecord]
     @State private var export: Export?
     @State private var isExporting = false
@@ -56,17 +52,22 @@ struct SettingsView: View {
                     LinkRow(title: "Recordings", value: recordingsSize)
                 }.buttonStyle(.plain)
                 Menu {
-                    Button("Ask each time") { alwaysSends = false }
-                    Button("Always") { alwaysSends = true }
+                    Button("Comal’s server") {
+                        if !model.usesServer { model.signIn = .init(reason: .betterRecipes) }
+                    }
+                    Button("This iPhone") { model.sendsWords = false }
                 } label: {
                     LinkRow(
-                        title: "Send words to the server",
-                        value: alwaysSends ? String(localized: "Always") : String(localized: "Ask each time"),
+                        title: "Who writes your recipes",
+                        value: model.usesServer
+                            ? String(localized: "Comal’s server") : String(localized: "This iPhone"),
                         icon: "chevron.up.chevron.down"
                     )
                 }
-                Text("Only used if this iPhone can’t write a recipe by itself. Recordings are never sent.")
-                    .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 8)
+                Text(
+                    "The server follows long stories better. It gets only the words, never the recording, and doesn’t keep them. Without a connection your iPhone writes the recipe."
+                )
+                .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 8)
                 SectionTitle("Contact").padding(.top, 28)
                 row("Write to us") { openURL(model.session.api.baseURL.appending(path: "support")) }
                 row("Privacy") { openURL(model.session.api.baseURL.appending(path: "privacy")) }

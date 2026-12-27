@@ -195,8 +195,10 @@
 
     /// Fills an empty library when launched with `-demo YES`. `-demoPhotos <folder>` takes 1.jpg, 2.jpg and 3.jpg from this Mac.
     enum Demo {
+        /// `-demo YES` skips the first screen, unless `-welcome YES` asks for it.
         static func prepare(_ model: AppModel) {
             guard UserDefaults.standard.bool(forKey: "demo") else { return }
+            if !UserDefaults.standard.bool(forKey: "welcome") { model.welcomed(sendsWords: model.sendsWords) }
             let photos = UserDefaults.standard.string(forKey: "demoPhotos").map { URL(filePath: $0) }
             Task {
                 do {

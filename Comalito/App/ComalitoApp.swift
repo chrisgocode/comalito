@@ -26,7 +26,7 @@ struct ComalitoApp: App {
         WindowGroup {
             switch start.result {
             case .success(let model):
-                RootView()
+                Group { if model.isWelcoming { WelcomeView() } else { RootView() } }
                     .environment(model)
                     .environment(model.player)
                     .environment(model.timers)

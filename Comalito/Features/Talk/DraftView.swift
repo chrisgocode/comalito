@@ -198,6 +198,17 @@ struct DraftView: View {
                     SectionTitle("Notes").padding(.top, 22).padding(.bottom, 6)
                     Text(content.notes).type(.body)
                 }
+                if !isSaved, let draft = memo.draft, !draft.isByHand, draft.isFromServer != true {
+                    StatusBox(
+                        icon: "arrow.trianglehead.2.clockwise",
+                        title: "Not quite right?",
+                        text:
+                            "Your iPhone wrote this. Comal’s server can write it again from your words. What you changed here is replaced."
+                    ) {
+                        Button("Write it again") { model.writeAgain(memo.id) }.buttonStyle(.box).padding(.top, 8)
+                    }
+                    .padding(.top, 28)
+                }
             }
             .foregroundStyle(Color.ink)
             .padding(.horizontal, Space.margin)
