@@ -117,6 +117,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 - *Isn't finished:* the system stopped the work. Opening Comal continues it.
 
 **Check the recipe.** From and Serves first, blank if not said. Then lines, 44 tall, tap to edit.
+- *Name nobody said:* under the name, where it comes from, then "Keep it" (chosen) and "Change it", or "Use “…”" when there is a second suggestion. Editing the name answers it.
 - *Corrected:* "Keep 3" (chosen) or "Use 2".
 - *Unsure:* no yellow. What is missing, the moment, "Add an amount" or "Keep “some”".
 - Answered lines collapse to a normal row with Undo until you save.

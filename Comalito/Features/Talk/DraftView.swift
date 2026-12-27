@@ -12,7 +12,9 @@ struct DraftView: View {
     @State private var flags: [RecipeDraft.Flag]
     /// Answered lines and the amount each had before, for Undo.
     @State private var answered: [UUID: String] = [:]
+    @State private var nameCheck: RecipeDraft.NameCheck?
     @State private var editing: LineEditor.Line?
+    @FocusState private var isNaming: Bool
     private let isByHand: Bool
     private let isSaved: Bool
 
@@ -29,9 +31,11 @@ struct DraftView: View {
         }
         _content = State(initialValue: content)
         _flags = State(initialValue: draft.flags)
+        _nameCheck = State(initialValue: draft.nameCheck)
     }
 
     private var open: [RecipeDraft.Flag] { flags.filter { answered[$0.id] == nil } }
+    private var checks: Int { open.count + (nameCheck == nil ? 0 : 1) }
 
     var body: some View {
         Group {
@@ -83,7 +87,9 @@ struct DraftView: View {
     private var hasEdits: Bool { !answered.isEmpty || recipe.map { $0.content != content } ?? false }
 
     /// "Keep for later" keeps what was checked too. Does nothing once the recipe is saved or the recording deleted.
-    private func keep() { model.save { try model.library.keepDraft(memo.id, content, openFlags: open) } }
+    private func keep() {
+        model.save { try model.library.keepDraft(memo.id, content, openFlags: open, nameCheck: nameCheck) }
+    }
 
     private var play: some View {
         let url = model.library.memoURL(memo.id)
@@ -97,9 +103,18 @@ struct DraftView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 TextField("Name of the dish", text: $content.title, prompt: .hint("Name of the dish"), axis: .vertical)
-                    .type(.draftName).tint(Color.live)
+                    .type(.draftName).tint(Color.live).focused($isNaming)
+                    .onChange(of: content.title) { nameCheck = nil }
+                if let nameCheck {
+                    NameCheckView(
+                        check: nameCheck,
+                        keep: { self.nameCheck = nil },
+                        use: { content.title = $0 },
+                        change: { isNaming = true }
+                    )
+                }
                 Text(
-                    open.isEmpty ? "Tap any line to edit it." : "\(open.count.lines) to check. Tap any line to edit it."
+                    checks == 0 ? "Tap any line to edit it." : "\(checks.lines) to check. Tap any line to edit it."
                 )
                 .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 2)
                 FormRow(title: "From") {
@@ -162,6 +177,7 @@ struct DraftView: View {
             .padding(.horizontal, Space.margin)
             .padding(.bottom, 24)
             .animation(.easeInOut(duration: 0.3), value: answered)
+            .animation(.easeInOut(duration: 0.3), value: nameCheck)
         }
         .scrollDismissesKeyboard(.interactively)
     }
@@ -193,6 +209,41 @@ struct ServingsMenu: View {
                 Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(Color.secondaryInk)
             }
             .frame(minHeight: 44)
+        }
+    }
+}
+
+/// Under a name that nobody said. Editing the name answers it too.
+private struct NameCheckView: View {
+    var check: RecipeDraft.NameCheck
+    var keep: () -> Void
+    var use: (String) -> Void
+    var change: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Group {
+                switch check {
+                case .suggested: Text("The name wasn’t said, so this is a suggestion.")
+                case .fromRecording: Text("The name wasn’t said, so this is what the recording was called.")
+                }
+            }
+            .type(.supporting).foregroundStyle(Color.secondaryInk)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { buttons }
+                VStack(alignment: .leading, spacing: 8) { buttons }
+            }
+        }
+        .padding(.top, 4)
+        .padding(.bottom, 14)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button("Keep it", action: keep).buttonStyle(ChosenButtonStyle())
+        if case .fromRecording(let suggestion?) = check {
+            Button("Use “\(suggestion)”") { use(suggestion) }.buttonStyle(.secondaryFill)
+        } else {
+            Button("Change it", action: change).buttonStyle(.secondaryFill)
         }
     }
 }

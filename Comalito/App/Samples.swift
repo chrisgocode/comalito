@@ -79,7 +79,9 @@
             write: { _ in
                 AsyncThrowingStream { continuation in
                     let task = Task {
-                        let whole = await Sample.draft
+                        var whole = await Sample.draft
+                        // `-unnamed YES` shows a recording in which the dish's name was never said.
+                        if UserDefaults.standard.bool(forKey: "unnamed") { whole.nameCheck = .suggested }
                         let lines = whole.content.ingredients.count
                         // Launching with `-cannotWrite YES` shows what happens without Apple Intelligence.
                         // So do `-switchedOff YES`, `-writerDownloading YES` and `-writingFails YES`.
@@ -101,6 +103,7 @@
                         try await Task.sleep(for: .seconds(2))
                         for count in 0...(lines + whole.content.steps.count) {
                             var part = whole
+                            if count < lines + whole.content.steps.count { part.nameCheck = nil }
                             part.content.ingredients = Array(whole.content.ingredients.prefix(count))
                             part.content.steps = Array(whole.content.steps.prefix(max(0, count - lines)))
                             part.flags = whole.flags.filter { flag in

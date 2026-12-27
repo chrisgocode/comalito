@@ -199,7 +199,9 @@ private struct MemoRow: View {
     }
 
     private var title: String {
-        if let title = (work?.draft ?? memo.draft)?.content.title.nonEmptyTitle { return title }
+        // An imported recording has a name before its recipe does.
+        let title = work?.draft?.content.title.nonEmptyTitle ?? memo.draft?.content.title.nonEmptyTitle
+        if let title { return title }
         return String(localized: "Recording, \(memo.duration.clock)")
     }
 
