@@ -26,6 +26,8 @@ import UniformTypeIdentifiers
     struct SignIn: Identifiable {
         enum Reason {
             case publish, follow(String), makeItMine, friends, sendWords, sendPictures
+            /// Sharing a week, a grocery list and a cookbook at home.
+            case kitchen
             /// Let the server write recipes from now on. Also shown to people with an account.
             case betterRecipes
         }
@@ -39,6 +41,19 @@ import UniformTypeIdentifiers
     enum Adding: String, Identifiable {
         case link, photos, memo
         var id: String { rawValue }
+    }
+
+    /// A step in sharing a kitchen. All of them are one sheet, so they have one identity.
+    enum Kitchen: Hashable, Identifiable {
+        /// What follows choosing recipes.
+        enum Next: Hashable { case invite, ourCookbook, done }
+
+        case start
+        case choose(then: Next)
+        case invite
+        case join(String)
+
+        var id: String { "kitchen" }
     }
 
     struct Cooking: Identifiable, Hashable {
@@ -70,6 +85,9 @@ import UniformTypeIdentifiers
     var adding: Adding?
     /// A recipe opened from a link.
     var linkedRecipe: LinkedRecipe?
+    var kitchen: Kitchen?
+    /// An invitation that was shown but not sent, to show again.
+    @ObservationIgnored var unusedInvitation: OpenInvitation?
     var problem: LocalizedStringKey?
 
     /// The first screen, until it was answered once.
@@ -211,7 +229,7 @@ import UniformTypeIdentifiers
     /// Sheets and full screens that are open, innermost last. Only the innermost can present something.
     var messageHosts: [UUID] = []
 
-    /// Opens `/r/<recipe>` links and files sent from other apps.
+    /// Opens `/r/<recipe>` and `/h/<invitation>` links and files sent from other apps.
     func open(_ url: URL) {
         guard unsaved.isEmpty else { return afterEdits = { [weak self] in self?.open(url) } }
         if url.isFileURL {
@@ -220,7 +238,30 @@ import UniformTypeIdentifiers
             let id = UUID(uuidString: url.pathComponents[2])
         {
             linkedRecipe = LinkedRecipe(id: id)
+        } else if url.pathComponents.count == 3, url.pathComponents[1] == "h" {
+            linkedRecipe = nil
+            adding = nil
+            kitchen = .join(url.pathComponents[2])
         }
+    }
+
+    // MARK: - Home
+
+    /// Starts sharing a kitchen, or shows the one there is.
+    func shareKitchen() {
+        guard library.household == nil else { return showHousehold() }
+        signedIn(for: .kitchen) { [weak self] in
+            guard let self else { return }
+            // The account may have a household from another phone.
+            await session.sync?.sync()
+            if library.household == nil { kitchen = .start } else { showHousehold() }
+        }
+    }
+
+    func showHousehold() {
+        kitchen = nil
+        section = .recipes
+        recipePath = NavigationPath([Destination.household])
     }
 
     // MARK: - Recipes from somewhere else

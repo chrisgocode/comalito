@@ -8,6 +8,9 @@ struct RecipeEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var content: RecipeContent
+    /// What it said when this opened. Somebody at home may change it meanwhile.
+    @State private var original: RecipeContent
+    @State private var start: UUID?
     @State private var isAskingWhy = false
 
     init(recipe: RecipeRecord?) {
@@ -18,10 +21,12 @@ struct RecipeEditor: View {
             content.steps = [Step()]
         }
         _content = State(initialValue: content)
+        _original = State(initialValue: content)
+        _start = State(initialValue: recipe?.versionID)
     }
 
     var body: some View {
-        RecipeForm(content: $content, changes: recipe.map { RecipeChange.between($0.content, content) } ?? [])
+        RecipeForm(content: $content, changes: recipe == nil ? [] : RecipeChange.between(original, content))
             .navigationTitle(recipe == nil ? "New recipe" : "Edit recipe")
             .navigationBarTitleDisplayMode(.inline)
             .protectsEdits(hasEdits)
@@ -40,16 +45,20 @@ struct RecipeEditor: View {
     }
 
     private var hasEdits: Bool {
-        recipe.map { $0.content.tidied() != content.tidied() }
-            ?? !(content.title.isEmpty && content.tidied().ingredients.isEmpty && content.tidied().steps.isEmpty)
+        recipe != nil
+            ? original.tidied() != content.tidied()
+            : !(content.title.isEmpty && content.tidied().ingredients.isEmpty && content.tidied().steps.isEmpty)
     }
 
-    private var lineChanges: [RecipeChange] { recipe.map { RecipeChange.between($0.content, prepared) } ?? [] }
+    private var lineChanges: [RecipeChange] { recipe == nil ? [] : RecipeChange.between(original, prepared) }
 
     /// Timers follow the wording: "cook 20 minutes" gets a 20 minute timer.
     private var prepared: RecipeContent {
         var content = content.tidied()
-        let old = Dictionary((recipe?.content.steps ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let old = Dictionary(
+            (recipe == nil ? [] : original.steps).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         for index in content.steps.indices {
             let step = content.steps[index]
             if let minutes = StepReader.minutes(in: step.text) {
@@ -69,7 +78,9 @@ struct RecipeEditor: View {
 
     private func finish(reason: String?) {
         let id = recipe?.id ?? UUID()
-        guard model.save({ try model.library.saveRecipe(id, prepared, reason: reason) }) else { return }
+        guard model.save({ try model.library.saveRecipe(id, prepared, reason: reason, editedFrom: start) }) else {
+            return
+        }
         dismiss()
         if recipe == nil, let saved = model.library.recipe(id) {
             model.section = .recipes

@@ -113,9 +113,15 @@ struct SettingsView: View {
                 .confirmationDialog("Delete your account?", isPresented: $isDeleting, titleVisibility: .visible) {
                     Button("Delete account", role: .destructive) { delete() }
                 } message: {
-                    Text(
-                        "Your name, handle and public recipes are deleted for good. Your recipes, meals and recordings stay on this iPhone, but no longer on your other devices."
-                    )
+                    if let home = model.library.household {
+                        Text(
+                            "Your name, handle and public recipes are deleted for good, and you leave \(home.name). Whoever is left keeps the recipes in our cookbook. Yours, your meals and recordings stay on this iPhone, but no longer on your other devices."
+                        )
+                    } else {
+                        Text(
+                            "Your name, handle and public recipes are deleted for good. Your recipes, meals and recordings stay on this iPhone, but no longer on your other devices."
+                        )
+                    }
                 }
                 .type(.body).foregroundStyle(Color.destructive).frame(minHeight: 48)
             Text(

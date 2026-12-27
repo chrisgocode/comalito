@@ -70,7 +70,7 @@ struct PlanDishSheet: View {
                                 }
                                 .multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                Comal(meal: last, title: recipe.title, diameter: 56)
+                                Comal(meal: last.map(Served.mine), title: recipe.title, diameter: 56)
                             }
                             .padding(.vertical, 6).frame(minHeight: 68).contentShape(.rect)
                         }
@@ -152,5 +152,5 @@ struct PlanDaySheet: View {
 }
 
 extension Date {
-    fileprivate var dayAndMonth: String { formatted(.dateTime.day().month(.wide)) }
+    var dayAndMonth: String { formatted(.dateTime.day().month(.wide)) }
 }

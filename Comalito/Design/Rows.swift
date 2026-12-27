@@ -38,21 +38,14 @@ struct AmountRow: View {
         if isChanged, let split = amount.firstIndex(of: " ") {
             // Only the number changed, so only the number is marked.
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                patch(String(amount[..<split]))
+                Patch(text: String(amount[..<split]))
                 Text(amount[amount.index(after: split)...]).type(.amount)
             }
         } else if isChanged {
-            patch(amount)
+            Patch(text: amount)
         } else {
             Text(amount).type(.amount)
         }
-    }
-
-    private func patch(_ text: String) -> some View {
-        Text(text).type(.amount)
-            .foregroundStyle(Color.onMasa)
-            .padding(.horizontal, 5).padding(.vertical, 1)
-            .background(Color.masa, in: .rect(cornerRadius: 3))
     }
 
     private var nameAndNote: some View {
@@ -60,6 +53,18 @@ struct AmountRow: View {
             Text(name).type(.body)
             if let note { Text(note).type(.supporting).foregroundStyle(Color.secondaryInk) }
         }
+    }
+}
+
+/// An amount that changed.
+struct Patch: View {
+    var text: String
+
+    var body: some View {
+        Text(text).type(.amount)
+            .foregroundStyle(Color.onMasa)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(Color.masa, in: .rect(cornerRadius: 3))
     }
 }
 
@@ -140,5 +145,67 @@ struct Message<Content: View>: View {
         }
         .foregroundStyle(Color.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Something to switch on or off, with what it means underneath.
+struct SwitchRow: View {
+    var title: LocalizedStringKey
+    var detail: LocalizedStringKey?
+    @Binding var isOn: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Toggle(isOn: $isOn) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).type(.body)
+                    if let detail { Text(detail).type(.supporting).foregroundStyle(Color.secondaryInk) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .tint(Color.action)
+            .padding(.vertical, 8)
+            .frame(minHeight: 48)
+            Rectangle().fill(Color.line).frame(height: 0.5)
+        }
+        .foregroundStyle(Color.ink)
+    }
+}
+
+/// One thing about to happen: an icon, a heading and a sentence.
+struct PointRow: View {
+    var icon: String
+    var title: LocalizedStringKey
+    var text: LocalizedStringKey
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Image(systemName: icon).font(.title3).frame(width: 30).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).type(.button)
+                Text(text).type(.supporting).foregroundStyle(Color.secondaryInk)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A line in a list of what somebody sees or keeps.
+struct FactRow: View {
+    var icon: String
+    var text: LocalizedStringKey
+
+    init(_ icon: String, _ text: LocalizedStringKey) {
+        self.icon = icon
+        self.text = text
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: icon).font(.subheadline).foregroundStyle(Color.secondaryInk).frame(width: 22)
+                .accessibilityHidden(true)
+            Text(text).type(.body)
+        }
     }
 }

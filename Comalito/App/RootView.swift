@@ -28,6 +28,18 @@ struct RootView: View {
         .sheet(item: $model.linkedRecipe) { link in
             NavigationStack { LinkedRecipeView(id: link.id) }.presentsMessages()
         }
+        .sheet(item: $model.kitchen) { KitchenSheet(step: $0) }
+        .alert(
+            "You’re no longer in \(model.session.sync?.removedFrom ?? "")",
+            isPresented: Binding(
+                get: { model.session.sync?.removedFrom != nil },
+                set: { if !$0 { model.session.sync?.removedFrom = nil } }
+            )
+        ) {
+            Button("OK") {}
+        } message: {
+            Text("You have your own copy of every recipe, the week and the groceries.")
+        }
         .presentsMessages(isRoot: true)
         .onOpenURL { model.open($0) }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in

@@ -9,6 +9,8 @@ struct RecipeView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Query private var meals: [MealRecord]
+    @Query private var plates: [PlateRecord]
+    @Query private var households: [HouseholdRecord]
     @Query private var groceries: [GroceryRecord]
     @State private var servings: Int?
     @State private var changes: [DatedChange] = []
@@ -16,7 +18,7 @@ struct RecipeView: View {
     @State private var isDeleting = false
 
     enum Sheet: Identifiable {
-        case edit, visibility, meal, groceries, plan, check(MemoRecord)
+        case edit, visibility, meal, groceries, plan, questions, check(MemoRecord)
 
         var id: String {
             switch self {
@@ -25,6 +27,7 @@ struct RecipeView: View {
             case .meal: "meal"
             case .groceries: "groceries"
             case .plan: "plan"
+            case .questions: "questions"
             case .check: "check"
             }
         }
@@ -40,7 +43,12 @@ struct RecipeView: View {
             animation: .spring(duration: 0.4)
         )
         _groceries = Query(filter: #Predicate { $0.recipeID == id && $0.deletedAt == nil })
+        let recipeID = recipe.id
+        _plates = Query(filter: #Predicate { $0.recipeID == recipeID }, animation: .spring(duration: 0.4))
     }
+
+    /// Everyone's at home, newest first.
+    private var cooked: [Served] { Served.all(meals, plates) }
 
     var body: some View {
         let content = recipe.content
@@ -48,7 +56,7 @@ struct RecipeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header(content)
                 VStack(alignment: .leading, spacing: 14) {
-                    if meals.isEmpty {
+                    if cooked.isEmpty {
                         Text("Not cooked yet").type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 4)
                     }
                     notices
@@ -60,7 +68,7 @@ struct RecipeView: View {
             .padding(.horizontal, Space.margin)
             .padding(.bottom, 28)
         }
-        .recipeTop(recipe.title, hasPlate: !meals.isEmpty)
+        .recipeTop(recipe.title, hasPlate: !cooked.isEmpty)
         .safeAreaBar(edge: .bottom) {
             Group {
                 // Without steps there is nothing to walk through.
@@ -84,12 +92,15 @@ struct RecipeView: View {
             case .meal: MealEditor(meal: nil, recipe: recipe)
             case .groceries: AddGroceriesSheet(recipe: recipe, servings: servings)
             case .plan: PlanDaySheet(recipe: recipe, servings: servings)
+            case .questions: QuestionsView(recipe: recipe, changes: changes)
             case .check(let memo): NavigationStack { DraftView(memo: memo) }
             }
         }
         .task(id: recipe.versionID) { changes = model.library.changes(in: recipe) }
         .task { try? model.library.markOpened(recipe.id) }
         .onDisappear { model.player.stop() }
+        // Whoever it belongs to left, or this person did. There is a copy in its place.
+        .onChange(of: recipe.deletedAt) { _, gone in if gone != nil, !recipe.isMine { dismiss() } }
     }
 
     @ViewBuilder private var groceriesButton: some View {
@@ -113,15 +124,16 @@ struct RecipeView: View {
             .minimumScaleFactor(0.7)
             .foregroundStyle(Color.ink)
             .accessibilityAddTraits(.isHeader)
-        if meals.isEmpty || typeSize.isAccessibilitySize {
+        let cooked = cooked
+        if cooked.isEmpty || typeSize.isAccessibilitySize {
             name.padding(.top, 8)
-            if !meals.isEmpty { cookedLink.padding(.vertical, 6) }
+            if !cooked.isEmpty { cookedLink(cooked).padding(.vertical, 6) }
         } else {
             ZStack(alignment: .bottomLeading) {
-                ComalPile(meals: meals, recipeID: recipe.id)
+                ComalPile(meals: cooked, recipeID: recipe.id)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.trailing, -(30 + Space.margin))
-                cookedLink.frame(maxWidth: 120, alignment: .leading).padding(.bottom, 10)
+                cookedLink(cooked).frame(maxWidth: 120, alignment: .leading).padding(.bottom, 10)
             }
             // The pile rises behind the glass buttons.
             .padding(.top, -30)
@@ -131,11 +143,11 @@ struct RecipeView: View {
             HearButton(text: hearText, time: memo.duration, url: model.library.memoURL(memo.id))
                 .padding(.top, 14).padding(.bottom, 8)
         } else if let source = recipe.forkedName {
-            Text("Yours, from \(source)").type(.supporting).foregroundStyle(Color.secondaryInk)
-                .padding(.top, 12).padding(.bottom, 6)
+            origin("Yours, from \(source)")
         } else if let from = content.from {
-            Text("from \(from)").type(.supporting).foregroundStyle(Color.secondaryInk)
-                .padding(.top, 12).padding(.bottom, 6)
+            origin(recipe.isAtHome ? "from \(from), in our cookbook" : "from \(from)")
+        } else if recipe.isAtHome {
+            origin(recipe.isMine ? "In our cookbook" : "\(model.library.called(recipe.ownerID)) put it in our cookbook")
         } else {
             // The tails of the name's letters hang below it.
             Spacer().frame(height: 14)
@@ -157,16 +169,31 @@ struct RecipeView: View {
         }
     }
 
+    private func origin(_ text: LocalizedStringKey) -> some View {
+        Text(text).type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 12).padding(.bottom, 6)
+    }
+
     private var memo: MemoRecord? { recipe.memoID.flatMap { model.library.memo($0) } }
 
     private var hearText: String {
         recipe.from.map { String(localized: "Hear \($0) tell it,") } ?? String(localized: "Hear the recording,")
     }
 
-    private var cookedLink: some View {
+    /// "Cooked 9 times by three of you"
+    private func cookedText(_ cooked: [Served]) -> String {
+        let cooks = Set(cooked.map(\.cookID))
+        guard cooks.count > 1 else {
+            guard let only = cooks.first ?? nil else { return String(localized: "Cooked \(cooked.count.times)") }
+            return String(localized: "Cooked \(cooked.count.times) by \(model.library.called(only))")
+        }
+        let number = NumberFormatter.localizedString(from: cooks.count as NSNumber, number: .spellOut)
+        return String(localized: "Cooked \(cooked.count.times) by \(number) of you")
+    }
+
+    private func cookedLink(_ cooked: [Served]) -> some View {
         NavigationLink(value: Destination.mealsOf(recipe.id)) {
             HStack(alignment: .lastTextBaseline, spacing: 6) {
-                Text("Cooked \(meals.count.times)").type(.button).multilineTextAlignment(.leading)
+                Text(cookedText(cooked)).type(.button).multilineTextAlignment(.leading)
                 Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
             }
             .foregroundStyle(Color.ink)
@@ -183,6 +210,24 @@ struct RecipeView: View {
                 title: "Update Comal to edit this",
                 text: "It was saved by a newer Comal."
             )
+        }
+        if recipe.leftHomeAt != nil {
+            StatusBox(
+                icon: "book",
+                title: "\(model.library.called(recipe.ownerID)) took this out of our cookbook",
+                text: "Keep a copy if you want to go on cooking it. This one goes after 30 days."
+            ) {
+                Button("Keep a copy", action: keepCopy).buttonStyle(.box).padding(.top, 8)
+            }
+        }
+        if !recipe.questions.isEmpty {
+            StatusBox(
+                icon: "arrow.triangle.merge",
+                title: "Two of you changed the same line",
+                text: "The one that was saved first is here. Look at both."
+            ) {
+                Button("Look") { sheet = .questions }.buttonStyle(.box).padding(.top, 8)
+            }
         }
         if let id = recipe.conflictVersionID, let mine = model.library.version(id) {
             StatusBox(
@@ -212,7 +257,7 @@ struct RecipeView: View {
                 Button("Check") { sheet = .check(memo) }.buttonStyle(.box).padding(.top, 8)
             }
         }
-        PublicationBox(recipe: recipe, edit: { sheet = .edit }, publish: { sheet = .visibility })
+        if recipe.isMine { PublicationBox(recipe: recipe, edit: { sheet = .edit }, publish: { sheet = .visibility }) }
     }
 
     private var changesSection: some View {
@@ -242,15 +287,21 @@ struct RecipeView: View {
                 ShareLink(item: recipe.content.plainText(title: recipe.title))
             }
             Menu("More", systemImage: "ellipsis") {
-                Button("Edit", systemImage: "pencil") { sheet = .edit }.disabled(recipe.isReadOnly)
+                Button("Edit", systemImage: "pencil") { sheet = .edit }
+                    .disabled(recipe.isReadOnly || recipe.leftHomeAt != nil)
                 Button("Plan it", systemImage: "calendar") { sheet = .plan }
                 if !recipe.content.ingredients.isEmpty {
                     Button("Add to groceries", systemImage: "cart") { sheet = .groceries }
                 }
                 Button("Add a meal", systemImage: "plus") { sheet = .meal }
-                Button("Who can see this", systemImage: "eye") { sheet = .visibility }
-                Divider()
-                Button("Delete", systemImage: "trash", role: .destructive) { isDeleting = true }
+                if recipe.isMine {
+                    Button("Who can see this", systemImage: "eye") { sheet = .visibility }
+                    Divider()
+                    Button("Delete", systemImage: "trash", role: .destructive) { isDeleting = true }
+                } else {
+                    // For cooking it another way without changing everyone's.
+                    Button("Make it mine", systemImage: "square.and.arrow.down", action: keepCopy)
+                }
             }
             .confirmationDialog("Delete \(recipe.title)?", isPresented: $isDeleting, titleVisibility: .visible) {
                 Button("Delete recipe", role: .destructive) {
@@ -259,9 +310,23 @@ struct RecipeView: View {
                     dismiss()
                 }
             } message: {
-                Text("You can put it back for 30 days. The meals you cooked stay.")
+                if recipe.isAtHome, let others = model.library.othersNames {
+                    Text("\(others) can keep a copy. You can put it back for 30 days, and the meals you cooked stay.")
+                } else {
+                    Text("You can put it back for 30 days. The meals you cooked stay.")
+                }
             }
         }
+    }
+
+    private func keepCopy() {
+        var copy: UUID?
+        guard model.save({ copy = try model.library.keepCopy(of: recipe.id) }) else { return }
+        guard let record = copy.flatMap({ model.library.recipe($0) }) else { return }
+        // The list underneath is the same in every tab, so the copy opens where recipes are.
+        dismiss()
+        model.section = .recipes
+        model.recipePath = NavigationPath([record])
     }
 }
 
@@ -402,10 +467,17 @@ struct ServingsStepper: View {
 }
 
 extension DatedChange {
-    /// "Mamá said more, 3 May"
+    /// "Mamá said more, 3 May", or "Beto changed it, 3 May. Never enough" when several people change it.
     var summary: String {
         let day = date.formatted(.dateTime.day().month(.wide))
-        return reason.map { "\($0), \(day)" } ?? day
+        guard let author else { return reason.map { "\($0), \(day)" } ?? day }
+        let who =
+            switch author {
+            case .me: String(localized: "You changed it, \(day)")
+            case .person(let name): String(localized: "\(name) changed it, \(day)")
+            case .someoneWhoLeft: String(localized: "Someone who left changed it, \(day)")
+            }
+        return reason.map { "\(who). \($0)" } ?? who
     }
 
     /// "Was 4. Mamá said more, 3 May"

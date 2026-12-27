@@ -210,8 +210,9 @@
         }
 
         private static func fill(_ library: Library, photos: URL?) async throws {
-            let first = UUID(uuidString: "0c0a11c0-0000-4000-8000-000000000001") ?? UUID()
-            guard library.recipe(first) == nil else { return }
+            guard !UserDefaults.standard.bool(forKey: "demoFilled") else { return }
+            UserDefaults.standard.set(true, forKey: "demoFilled")
+            let first = UUID()
             for dish in dishes.reversed() {
                 let id = dish.title == "Arroz con pollo" ? first : UUID()
                 var content = dish

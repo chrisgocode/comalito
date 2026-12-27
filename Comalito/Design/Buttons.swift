@@ -3,16 +3,17 @@ import SwiftUI
 /// Solid capsule, 54 high. One per screen.
 struct PrimaryButtonStyle: ButtonStyle {
     var fillsWidth = true
+    var isDestructive = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .type(.primaryButton)
-            .foregroundStyle(Color.onAction)
+            .foregroundStyle(isDestructive ? Color.ground : Color.onAction)
             .padding(.horizontal, 24)
             .padding(.vertical, 8)
             .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 54)
-            .background(Color.action, in: .capsule)
+            .background(isDestructive ? Color.destructive : Color.action, in: .capsule)
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
             // Lists pass behind it, and shouldn't show through while it is faded.
             .background(Color.ground, in: .capsule)

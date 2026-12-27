@@ -8,9 +8,13 @@ struct GroceriesView: View {
     @Query(filter: #Predicate<GroceryRecord> { $0.deletedAt == nil }, sort: \GroceryRecord.addedAt)
     private var records: [GroceryRecord]
     @Query private var plans: [PlanRecord]
+    @Query private var households: [HouseholdRecord]
+    @Query(filter: #Predicate<PersonRecord> { $0.leftAt == nil }) private var people: [PersonRecord]
     @State private var editing: GroceryLine?
     @State private var isShoppingForWeek = false
     @State private var isClearing = false
+    /// When the flame at the top last went out.
+    @State private var flameOut = Date.distantPast
 
     init() {
         let today = Day().text
@@ -18,12 +22,16 @@ struct GroceriesView: View {
     }
 
     var body: some View {
-        let lines = GroceryLine.lines(records.map(\.item))
+        let items = records.map(\.item)
+        let lines = GroceryLine.lines(items)
         let left = lines.filter { !$0.isChecked }
         let basket = lines.filter(\.isChecked)
+        let shopping = isShared ? Shopping(items, me: model.library.me) : nil
         NavigationStack {
             List {
                 Group {
+                    HouseholdName().padding(.leading, -5).padding(.top, -8).padding(.bottom, 4)
+                    if let shopping, !left.isEmpty { ShoppingRow(shopping: shopping, left: left.count) }
                     if left.isEmpty { empty(hasBasket: !basket.isEmpty) } else if !toShop.isEmpty { weekButton }
                     ForEach(Aisle.allCases, id: \.self) { aisle in
                         let here = left.filter { $0.aisle == aisle }
@@ -64,23 +72,62 @@ struct GroceriesView: View {
             .safeAreaBar(edge: .bottom) { AddBar() }
             .navigationTitle("Groceries")
             .toolbarTitleDisplayMode(.inlineLarge)
-            .toolbar {
-                if !left.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) { ShareLink(item: Self.text(left)) }
-                }
-            }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { share(left) } }
         }
+        .task(id: isShared) { if isShared { await model.session.sync?.followHome() } }
+        .task(id: shopping?.until) {
+            guard let until = shopping?.until else { return }
+            try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow) + 1))
+            if !Task.isCancelled { withAnimation { flameOut = .now } }
+        }
+        .animation(.easeInOut(duration: 0.25), value: shopping?.person)
         .sheet(item: $editing) { EditGrocerySheet(line: $0) }
         .sheet(isPresented: $isShoppingForWeek) { AddGroceriesSheet(plans: toShop) }
     }
 
+    /// Somebody else is on this list too.
+    private var isShared: Bool { people.count > 1 }
+
+    /// The list as words, or the list itself, for good.
+    @ViewBuilder private func share(_ left: [GroceryLine]) -> some View {
+        if isShared {
+            if !left.isEmpty { ShareLink(item: Self.text(left)) }
+        } else {
+            Menu("Share", systemImage: "square.and.arrow.up") {
+                if !left.isEmpty { ShareLink("Send the list", item: Self.text(left)) }
+                if households.isEmpty {
+                    Button("Share your kitchen", systemImage: "house") { model.shareKitchen() }
+                } else {
+                    Button("Invite someone", systemImage: "person.badge.plus") { model.kitchen = .invite }
+                }
+            }
+        }
+    }
+
+    private func detail(_ line: GroceryLine, _ before: (amount: String, by: UUID)?) -> String? {
+        if isShared, line.isChecked, let person = line.items.compactMap(\.home?.checkedBy).last {
+            return model.library.called(person)
+        }
+        if let before {
+            let person = model.library.called(before.by)
+            return before.amount.isEmpty
+                ? String(localized: "\(person) changed it")
+                : String(localized: "Was \(before.amount). \(person) changed it")
+        }
+        if !line.recipes.isEmpty { return line.recipes.formatted(.list(type: .and)) }
+        guard isShared, let person = line.items.first?.home?.addedBy, person != model.library.me else { return nil }
+        return String(localized: "\(model.library.called(person)) added it")
+    }
+
     private func row(_ line: GroceryLine) -> some View {
-        GroceryRow(
+        let before = isShared && !line.isChecked ? line.before : nil
+        return GroceryRow(
             name: line.name,
             amount: line.amount,
-            detail: line.recipes.isEmpty ? nil : line.recipes.formatted(.list(type: .and)),
+            detail: detail(line, before),
             isChecked: line.isChecked,
-            isStruck: line.isChecked
+            isStruck: line.isChecked,
+            isChanged: before != nil
         ) {
             withAnimation(.easeInOut(duration: 0.25)) {
                 _ = model.save { try model.library.checkGroceries(line.items.map(\.id), !line.isChecked) }
@@ -97,12 +144,27 @@ struct GroceriesView: View {
                     }
                 }
             }
+            apart(line)
             Button("Remove", systemImage: "trash", role: .destructive) { remove([line]) }
         }
         .swipeActions {
             Button("Remove", systemImage: "trash", role: .destructive) { remove([line]) }
             Button("Edit", systemImage: "pencil") { editing = line }.tint(Color.action)
         }
+    }
+
+    /// For things that were put on one line and shouldn't be, and back.
+    @ViewBuilder private func apart(_ line: GroceryLine) -> some View {
+        let names = Set(line.items.map { $0.name.lowercased() })
+        if line.items.contains(where: \.isApart) {
+            Button("Put with the same things", systemImage: "arrow.triangle.merge") { keep(line, apart: false) }
+        } else if names.count > 1 {
+            Button("Keep apart", systemImage: "arrow.triangle.branch") { keep(line, apart: true) }
+        }
+    }
+
+    private func keep(_ line: GroceryLine, apart: Bool) {
+        withAnimation { _ = model.save { try model.library.keepApart(line.items.map(\.id), apart) } }
     }
 
     private func remove(_ lines: [GroceryLine]) {
@@ -154,6 +216,25 @@ struct GroceriesView: View {
     }
 }
 
+/// Somebody else is in the shop, so whatever is missing should go on the list now.
+private struct ShoppingRow: View {
+    var shopping: Shopping
+    var left: Int
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 10) {
+            SmallBurner(size: 52).padding(.leading, -6)
+            Text("\(model.library.called(shopping.person)) is shopping").type(.button)
+            Spacer(minLength: 8)
+            Text("\(left) left").type(.amount).contentTransition(.numericText())
+        }
+        .foregroundStyle(Color.ink)
+        .frame(minHeight: 56)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// The whole row ticks it, for a thumb and a shopping cart.
 struct GroceryRow: View {
     var name: String
@@ -162,6 +243,8 @@ struct GroceryRow: View {
     var isChecked: Bool
     /// Ticked and done with, not ticked to be added.
     var isStruck = false
+    /// Somebody else changed the amount.
+    var isChanged = false
     var toggle: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -176,13 +259,13 @@ struct GroceryRow: View {
                     .contentTransition(.symbolEffect(.replace))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name).type(.body).strikethrough(isStruck)
-                    if isWide, !amount.isEmpty { Text(amount).type(.amount) }
+                    if isWide, !amount.isEmpty { amountText }
                     if let detail {
                         Text(detail).type(.supporting).foregroundStyle(Color.secondaryInk)
                     }
                 }
                 Spacer(minLength: 8)
-                if !isWide, !amount.isEmpty { Text(amount).type(.amount) }
+                if !isWide, !amount.isEmpty { amountText }
             }
             .foregroundStyle(isStruck ? Color.secondaryInk : Color.ink)
             .multilineTextAlignment(.leading)
@@ -194,6 +277,10 @@ struct GroceryRow: View {
         .sensoryFeedback(.selection, trigger: isChecked)
         .accessibilityLabel([name, amount, detail ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(isChecked ? .isSelected : [])
+    }
+
+    @ViewBuilder private var amountText: some View {
+        if isChanged { Patch(text: amount) } else { Text(amount).type(.amount) }
     }
 }
 

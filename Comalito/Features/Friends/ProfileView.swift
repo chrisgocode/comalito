@@ -70,7 +70,17 @@ struct ProfileView: View {
                             }
                         }
                     } message: {
-                        Text("You won’t see each other’s recipes or profiles. Recipes you already made yours stay.")
+                        if let home = model.library.household,
+                            model.library.people.contains(where: { $0.id == personID })
+                        {
+                            Text(
+                                "You still share \(home.name) with them. To stop that, leave it under You. You won’t see each other’s public recipes or profiles."
+                            )
+                        } else {
+                            Text(
+                                "You won’t see each other’s recipes or profiles. Recipes you already made yours stay."
+                            )
+                        }
                     }
                 }
             }
@@ -111,6 +121,7 @@ struct OwnProfileView: View {
     @Environment(AppModel.self) private var model
     @Query(filter: #Predicate<RecipeRecord> { $0.deletedAt == nil }, sort: \RecipeRecord.title) private var recipes:
         [RecipeRecord]
+    @Query private var households: [HouseholdRecord]
     @State private var following: [Person] = []
     @State private var isEditing = false
 
@@ -149,6 +160,17 @@ struct OwnProfileView: View {
                             8
                         )
                     }
+                }
+                if let home = households.first {
+                    NavigationLink(value: Destination.household) {
+                        LinkRow(
+                            title: "\(home.name)",
+                            value: model.library.othersNames.map { String(localized: "with \($0)") } ?? ""
+                        )
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button(action: model.shareKitchen) { LinkRow(title: "Share your kitchen") }.buttonStyle(.plain)
                 }
                 NavigationLink(value: Destination.settings) { LinkRow(title: "Settings") }.buttonStyle(.plain)
                 NavigationLink(value: Destination.deletedRecipes) { LinkRow(title: "Deleted recipes") }.buttonStyle(

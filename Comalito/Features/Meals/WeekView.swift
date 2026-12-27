@@ -12,6 +12,9 @@ struct WeekView: View {
     @Query(filter: #Predicate<RecipeRecord> { $0.deletedAt == nil }) private var recipes: [RecipeRecord]
     @Query(filter: #Predicate<MealRecord> { $0.deletedAt == nil }, sort: \MealRecord.cookedAt, order: .reverse)
     private var meals: [MealRecord]
+    @Query private var plates: [PlateRecord]
+    @Query(filter: #Predicate<PersonRecord> { $0.leftAt == nil }, sort: \PersonRecord.joinedAt)
+    private var people: [PersonRecord]
     @State private var showsNextWeek = false
     @State private var filled: [UUID] = []
     @State private var isShopping = false
@@ -28,21 +31,32 @@ struct WeekView: View {
             filter: #Predicate { $0.deletedAt == nil && $0.dayText >= first },
             sort: [SortDescriptor(\PlanRecord.dayText), SortDescriptor(\PlanRecord.title)]
         )
+        // A day earlier, because it is the start of a day somewhere else.
+        let since = today.adding(-Self.daysKept - 1).date
+        _plates = Query(filter: #Predicate { $0.cookedAt >= since })
     }
 
     var body: some View {
+        let me = model.library.me
         let titles = Dictionary(recipes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let recent = meals.prefix { Day($0.cookedAt) >= today.adding(-Self.daysKept) }
+        let recent = Served.all(meals.prefix { Day($0.cookedAt) >= today.adding(-Self.daysKept) }.map(\.self), plates)
         let dishes = plans.map { plan in
             let meal = recent.first { meal in
                 Day(meal.cookedAt) == plan.day
                     && (plan.recipeID == nil ? meal.title == plan.title : meal.recipeID == plan.recipeID)
             }
-            return Dish(plan: plan, recipe: plan.recipeID.flatMap { titles[$0] }, meal: meal)
+            // Their own meal says it better, and may have been deleted since.
+            let other = plan.cookedByID == me ? nil : plan.cookedByID
+            return Dish(
+                plan: plan,
+                recipe: plan.recipeID.flatMap { titles[$0] },
+                meal: meal,
+                cookedBy: meal.map { $0.cookID ?? me } ?? other
+            )
         }
         let byDay = Dictionary(grouping: dishes, by: \.plan.day)
         let missed = (1...Self.daysKept).reversed().map { today.adding(-$0) }
-            .filter { byDay[$0]?.contains { $0.meal == nil } == true }
+            .filter { byDay[$0]?.contains { !$0.isCooked } == true }
         // Cooked today without a plan.
         let extra = recent.filter { meal in
             Day(meal.cookedAt) == today && !dishes.contains { $0.meal?.id == meal.id }
@@ -62,13 +76,13 @@ struct WeekView: View {
             actions(empty: empty).padding(.vertical, 12)
             ForEach(missed) { day in
                 DayRow(day: day, today: today) {
-                    ForEach((byDay[day] ?? []).filter { $0.meal == nil }) { row($0) }
+                    ForEach((byDay[day] ?? []).filter { !$0.isCooked }) { row($0) }
                 }
             }
             ForEach((0..<(showsNextWeek ? 14 : 7)).map { today.adding($0) }) { day in
                 DayRow(day: day, today: today) {
                     ForEach(byDay[day] ?? []) { row($0) }
-                    if day == today { ForEach(extra) { CookedDish(meal: $0) } }
+                    if day == today { ForEach(extra) { CookedDish(dish: $0, isShared: people.count > 1) } }
                     if byDay[day] == nil, day != today || extra.isEmpty {
                         Button {
                             plan(day)
@@ -103,14 +117,19 @@ struct WeekView: View {
     struct Dish: Identifiable {
         var plan: PlanRecord
         var recipe: RecipeRecord?
-        var meal: MealRecord?
+        /// This person's meal, or the plate somebody else shows.
+        var meal: Served?
+        /// Also known when whoever cooked it doesn't show their plate.
+        var cookedBy: UUID?
         var id: UUID { plan.id }
+        var isCooked: Bool { meal != nil || cookedBy != nil }
     }
 
     private func row(_ dish: Dish) -> some View {
         PlannedDish(
             dish: dish,
             today: today,
+            people: people.count > 1 ? people : [],
             cook: { cooked = dish.plan },
             swap: ideas(1).isEmpty ? nil : { swap(dish.plan) },
             addAnother: { plan(dish.plan.day) }
@@ -152,8 +171,9 @@ struct WeekView: View {
     }
 
     private func ideas(_ count: Int) -> [UUID] {
-        let cooked = Dictionary(grouping: meals, by: \.recipeID)
-        let dinners = recipes.filter { WeekIdeas.isDinner($0.title) }.map { recipe in
+        // What somebody else made lately counts too, without stars.
+        let cooked = Dictionary(grouping: Served.all(meals, plates), by: \.recipeID)
+        let dinners = recipes.filter { $0.leftHomeAt == nil && WeekIdeas.isDinner($0.title) }.map { recipe in
             WeekIdeas.Dish(
                 id: recipe.id,
                 rim: recipe.content.rim,
@@ -227,6 +247,8 @@ private struct DayRow<Dishes: View>: View {
 private struct PlannedDish: View {
     var dish: WeekView.Dish
     var today: Day
+    /// Everyone who could cook. Nobody to choose from when one person is alone.
+    var people: [PersonRecord]
     var cook: () -> Void
     /// Nothing when there is no other idea.
     var swap: (() -> Void)?
@@ -235,7 +257,7 @@ private struct PlannedDish: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var isDue: Bool { dish.meal == nil && dish.plan.day <= today }
+    private var isDue: Bool { !dish.isCooked && dish.plan.day <= today }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -278,13 +300,47 @@ private struct PlannedDish: View {
     }
 
     private var detail: String? {
-        if dish.meal != nil { return String(localized: "Cooked") }
+        let me = model.library.me
+        if dish.isCooked {
+            guard !people.isEmpty else { return String(localized: "Cooked") }
+            return dish.cookedBy == me
+                ? String(localized: "You cooked it")
+                : String(localized: "Cooked by \(model.library.called(dish.cookedBy))")
+        }
+        if let cook = dish.plan.cookID, people.contains(where: { $0.id == cook }) {
+            return cook == me
+                ? String(localized: "You cook") : String(localized: "\(model.library.called(cook)) cooks")
+        }
         guard let recipe = dish.recipe else { return nil }
         return (dish.plan.servings ?? recipe.content.servings).map { String(localized: "Serves \($0)") }
     }
 
+    private var whoCooks: some View {
+        Picker(
+            selection: Binding(
+                get: { dish.plan.cookID },
+                set: { cook in _ = model.save { try model.library.setCook(dish.plan.id, cook) } }
+            )
+        ) {
+            // This person first.
+            ForEach(people.sorted { first, _ in first.id == model.library.me }) { person in
+                Text(model.library.called(person.id)).tag(UUID?.some(person.id))
+            }
+            Text("Nobody yet").tag(UUID?.none)
+        } label: {
+            Text("Who cooks on \(dish.plan.day.date.formatted(.dateTime.weekday(.wide)))")
+        }
+        .pickerStyle(.inline)
+    }
+
     @ViewBuilder private var menu: some View {
-        if dish.meal == nil {
+        if !dish.isCooked {
+            if !people.isEmpty { whoCooks }
+            if let recipe = dish.recipe, recipe.isMine, !recipe.isAtHome, !people.isEmpty {
+                Button("Put in our cookbook", systemImage: "book") {
+                    _ = model.save { try model.library.setAtHome([recipe.id], true) }
+                }
+            }
             if let swap, dish.recipe != nil { Button("Something else", systemImage: "shuffle", action: swap) }
             Menu("Move to", systemImage: "calendar") {
                 ForEach((0..<14).map { today.adding($0) }.filter { $0 != dish.plan.day }) { day in
@@ -303,22 +359,36 @@ private struct PlannedDish: View {
 
 /// Something cooked today that wasn't planned.
 private struct CookedDish: View {
-    var meal: MealRecord
+    var dish: Served
+    var isShared: Bool
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        NavigationLink(value: meal) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(dish: meal.title).type(.dishName)
-                    Text("Cooked").type(.supporting).foregroundStyle(Color.secondaryInk)
-                }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Comal(meal: meal, title: meal.title, diameter: 56).padding(.trailing, 32)
+        Group {
+            switch dish {
+            case .mine(let meal): NavigationLink(value: meal) { label }
+            case .theirs(let plate): NavigationLink(value: Destination.plate(plate.id)) { label }
             }
-            .padding(.vertical, 8).frame(minHeight: 72).contentShape(.rect)
         }
         .buttonStyle(.plain)
+    }
+
+    private var detail: String {
+        if let cook = dish.cookID { return String(localized: "Cooked by \(model.library.called(cook))") }
+        return isShared ? String(localized: "You cooked it") : String(localized: "Cooked")
+    }
+
+    private var label: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(dish: dish.title).type(.dishName)
+                Text(detail).type(.supporting).foregroundStyle(Color.secondaryInk)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Comal(meal: dish, title: dish.title, diameter: 56).padding(.trailing, 32)
+        }
+        .padding(.vertical, 8).frame(minHeight: 72).contentShape(.rect)
     }
 }
 
