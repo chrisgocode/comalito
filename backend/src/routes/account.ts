@@ -72,7 +72,7 @@ async function signIn(env: Env, appleId: string) {
   )
     .bind(appleId)
     .first<User>()
-  // The old account is still being erased. It takes under an hour, then signing in starts a new one.
+  // Deleted in this very moment. Trying again starts a new account.
   if (!user) throw new ApiError(409, 'account_deleting')
   await env.DB.prepare(
     'INSERT INTO sessions (id, user_id, token_hash, created_at, last_used_at) VALUES (?1, ?2, ?3, ?4, ?4)',
@@ -138,12 +138,13 @@ meRoutes.patch('/', async (c) => {
   }
 })
 
-/** Everything disappears for other people now. The job erases the rest, and cron makes sure it finishes. */
+/** Everything disappears for other people now, and the same Apple Account can start over at once. The job erases the rest, and cron makes sure it finishes. */
 meRoutes.delete('/', async (c) => {
   const userId = c.get('userId')
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `UPDATE users SET status = 'deleting', deleting_at = ? WHERE id = ? AND status = 'active'`,
+      `UPDATE users SET status = 'deleting', deleting_at = ?, apple_sub = 'deleted:' || id, name = NULL, handle = NULL
+       WHERE id = ? AND status = 'active'`,
     ).bind(Date.now(), userId),
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
   ])

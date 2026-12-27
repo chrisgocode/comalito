@@ -265,4 +265,22 @@ describe('deleting an account', () => {
     await runJob(env, { type: 'delete-account', userId: ana.userId })
     expect(await account()).toBeNull()
   })
+
+  it('lets the same person start over at once, with the same handle', async () => {
+    const name = id().slice(0, 12)
+    const profile = { name: 'Ana', handle: `ana_${id().slice(0, 6)}` }
+    const before = await Phone.signIn(name)
+    await before.send('PATCH', '/v1/me', profile)
+    await before.push(saveRecipe())
+    expect((await before.send('DELETE', '/v1/me')).status).toBe(204)
+
+    const after = await Phone.signIn(name)
+    expect(after.userId).not.toBe(before.userId)
+    expect((await after.send('PATCH', '/v1/me', profile)).status).toBe(200)
+    const recipe = saveRecipe()
+    await after.push(recipe)
+    await runJob(env, { type: 'delete-account', userId: before.userId })
+    const recipes = (await after.pull()).items.filter((item) => item.kind === 'recipe')
+    expect(recipes).toMatchObject([{ id: recipe.recipeId }])
+  })
 })
