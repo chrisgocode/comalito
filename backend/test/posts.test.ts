@@ -210,6 +210,12 @@ describe('the home page', () => {
     const seen = await open(nico, meal.mealId)
     expect(seen.post.isMyRecipe).toBe(false)
     expect(seen.recipe?.recipeId).toBe(original.recipeId)
+
+    await ana.publish(saveRecipe({ recipeId: copy.recipeId, parentId: copy.version.id }))
+    const shared = async (reader: Phone) =>
+      (await page(reader)).posts.find((post) => post.id === copy.recipeId)
+    expect((await shared(rosa))?.isMyRecipe).toBe(true)
+    expect((await shared(nico))?.isMyRecipe).toBe(false)
   })
 })
 
@@ -352,6 +358,14 @@ describe('reports', () => {
     expect((await open(rosa, meal.mealId)).replies).toEqual([])
     expect((await open(ana, meal.mealId)).replies).toHaveLength(1)
     for (const phone of reporters) await report(phone, { userId: rosa.userId })
+    expect(await status(ana, meal.mealId)).toBe(404)
+    expect((await open(rosa, meal.mealId)).post.state).toBe('hidden')
+
+    // Taking it back and showing it again doesn't undo that.
+    await rosa.push(share('me', { mealId: meal.mealId, updatedAt: 2_000 }))
+    expect(await ids(rosa)).toEqual([])
+    await rosa.push(share('followers', { mealId: meal.mealId, updatedAt: 3_000 }))
+    await finishMealCheck(meal.mealId)
     expect(await status(ana, meal.mealId)).toBe(404)
     expect((await open(rosa, meal.mealId)).post.state).toBe('hidden')
   })

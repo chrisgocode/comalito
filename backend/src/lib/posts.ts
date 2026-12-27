@@ -10,7 +10,8 @@ const isHomeOfAuthor = `p.household_id = ${homeOf('?1')} AND p.household_id = ${
 
 /** For a row `p` of `meal_posts` and its author `u`. */
 const SEES_MEAL = `u.status = 'active' AND ${notBlocked('?1', 'p.user_id')} AND (
-  p.user_id = ?1
+  (p.user_id = ?1 AND (p.hidden_at IS NULL OR EXISTS (
+    SELECT 1 FROM meals WHERE meals.id = p.meal_id AND meals.content ->> '$.audience' IN ('home', 'followers'))))
   OR (p.hidden_at IS NULL AND ((${isHomeOfAuthor})
       OR (p.audience = 'followers' AND p.checked_at IS NOT NULL
           AND EXISTS (SELECT 1 FROM follows WHERE follows.user_id = ?1 AND follows.followed_id = p.user_id)))))`
@@ -62,7 +63,7 @@ export const selectPosts = (condition: (id: string) => string) => `
   SELECT posts.*, ${nameOf('posts.user_id')} AS author_name,
     (SELECT handle FROM users WHERE users.id = posts.user_id) AS author_handle,
     EXISTS (SELECT 1 FROM follows WHERE follows.user_id = ?1 AND follows.followed_id = posts.user_id) AS following,
-    EXISTS (SELECT 1 FROM recipes c WHERE posts.kind = 'meal' AND posts.user_id <> ?1 AND c.id = posts.recipe_id
+    EXISTS (SELECT 1 FROM recipes c WHERE posts.user_id <> ?1 AND c.id = posts.recipe_id
               AND (c.user_id = ?1 OR (c.user_id = posts.user_id AND c.forked_user_id = ?1))) AS is_my_recipe,
     EXISTS (SELECT 1 FROM likes WHERE likes.post_id = posts.id AND likes.user_id = ?1) AS liked,
     (SELECT COUNT(*) ${REPLIES_OF('posts.id')}) AS replies
@@ -150,14 +151,15 @@ export const SELECT_REPLY_AUTHOR = `SELECT r.user_id, r.photo_id ${REPLIES_OF('?
 
 /**
  * Makes the post of a meal follow the meal, in the same batch. The meal's own row decides, so a change that lost
- * against a newer one changes nothing here either. A post that reads the same keeps its check.
+ * against a newer one changes nothing here either. A post that reads the same keeps its check. One that was hidden after
+ * reports stays until its meal is deleted, or taking it back and showing it again would undo that.
  */
 export const refreshPost = (db: D1Database, userId: string, mealId: string) => [
   db
     .prepare(
       `DELETE FROM meal_posts WHERE meal_id = ?1 AND user_id = ?2 AND NOT EXISTS (
          SELECT 1 FROM meals m WHERE m.id = ?1 AND m.deleted_at IS NULL
-           AND m.content ->> '$.audience' IN ('home', 'followers'))`,
+           AND (meal_posts.hidden_at IS NOT NULL OR m.content ->> '$.audience' IN ('home', 'followers')))`,
     )
     .bind(mealId, userId),
   db
