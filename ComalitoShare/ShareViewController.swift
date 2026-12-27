@@ -1,14 +1,13 @@
 import ComalitoKit
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 /// Comal in the share sheet. It keeps what was shared and says so; the app does the rest.
 @objc final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         let items = (extensionContext?.inputItems ?? []).compactMap { $0 as? NSExtensionItem }
-        let shared = SharedThing(attachments: items.flatMap { $0.attachments ?? [] })
+        let shared = SharedThing(items: items)
         let screen = UIHostingController(
             rootView: SavedView(shared: shared) { [weak self] in
                 self?.extensionContext?.completeRequest(returningItems: nil)
@@ -26,7 +25,7 @@ private struct SavedView: View {
     var shared: SharedThing
     var done: () -> Void
 
-    enum Outcome { case saving, saved(String?), failed }
+    enum Outcome { case saving, saved(String?), failed(String) }
     @State private var outcome = Outcome.saving
 
     var body: some View {
@@ -46,10 +45,14 @@ private struct SavedView: View {
                 Text("The recipe is written when you open Comal.").type(.body).foregroundStyle(Color.secondaryInk)
                 Spacer()
                 button("Done")
-            case .failed:
+            case .failed(let forms):
                 Text("Comal can’t save this").type(.screenTitle).accessibilityAddTraits(.isHeader)
                 Text("Share a link, text, photos or a video. If that’s what this was, try once more.")
                     .type(.body).foregroundStyle(Color.secondaryInk)
+                // A screenshot of this is enough to find out what an app does differently.
+                if !forms.isEmpty {
+                    Text("Shared as \(forms)").type(.body).foregroundStyle(Color.secondaryInk)
+                }
                 Spacer()
                 button("Close")
             }
@@ -60,7 +63,12 @@ private struct SavedView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.ground)
         .task {
-            do { outcome = .saved(try await shared.save()) } catch { outcome = .failed }
+            do {
+                outcome = .saved(try await shared.save(to: .shared))
+            } catch {
+                let forms = (error as? SharedThing.Unusable)?.forms ?? [error.localizedDescription]
+                outcome = .failed(forms.formatted(.list(type: .and)))
+            }
         }
     }
 
