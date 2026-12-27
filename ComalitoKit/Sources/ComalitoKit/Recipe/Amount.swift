@@ -94,7 +94,11 @@ public struct Amount: Hashable, Sendable {
         "clove": "cloves", "can": "cans", "ear": "ears", "sprig": "sprigs", "stick": "sticks", "slice": "slices",
         "bunch": "bunches", "pinch": "pinches", "handful": "handfuls", "quart": "quarts", "taza": "tazas",
         "cucharada": "cucharadas", "cucharadita": "cucharaditas", "diente": "dientes", "lata": "latas", "rama": "ramas",
-        "libra": "libras", "kilo": "kilos", "pizca": "pizcas", "litro": "litros",
+        "gallon": "gallons", "pint": "pints", "head": "heads", "stalk": "stalks", "package": "packages", "bag": "bags",
+        "bottle": "bottles", "jar": "jars", "box": "boxes", "loaf": "loaves", "wedge": "wedges", "manojo": "manojos",
+        "cabeza": "cabezas", "barra": "barras", "paquete": "paquetes", "sobre": "sobres", "rebanada": "rebanadas",
+        "bolsa": "bolsas", "frasco": "frascos", "botella": "botellas", "libra": "libras", "kilo": "kilos",
+        "pizca": "pizcas", "litro": "litros",
     ]
     private static let singulars = Dictionary(uniqueKeysWithValues: plurals.map { ($0.value, $0.key) })
 

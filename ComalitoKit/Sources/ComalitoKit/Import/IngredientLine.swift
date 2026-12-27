@@ -114,10 +114,12 @@ extension Ingredient {
         return small / large
     }
 
-    private static let units = SpokenIngredients.units.union([
+    static let units = SpokenIngredients.units.union([
+        "lbs", "ozs", "inch",
         "tbs", "tbl", "litre", "l", "lt", "gr", "cl", "dl", "tin", "punnet", "knob", "rasher", "fillet", "sheet",
         "pkg", "pkt", "container", "bottle", "rib", "wedge", "strip", "cube", "sobre", "botella", "vaso", "cda",
-        "cdita", "cdta", "gramo", "gajo", "ramillete", "puñado", "cube", "filete",
+        "cdita", "cdta", "gallon", "galon", "loaf", "dozen", "docena", "bulb", "gramo", "gajo", "ramillete", "puñado",
+        "cube", "filete",
     ])
     .subtracting(["head", "leaf", "leave"]).union(["head"])
 }

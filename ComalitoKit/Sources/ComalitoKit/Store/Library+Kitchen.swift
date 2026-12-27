@@ -9,7 +9,7 @@ extension Library {
     public func addGroceries(_ items: [Grocery]) throws {
         let known = Dictionary(
             fetch(FetchDescriptor<GroceryRecord>(sortBy: [SortDescriptor(\.updatedAt)])).map {
-                ($0.item.key, $0.aisle)
+                ($0.item.food.id, $0.aisle)
             },
             uniquingKeysWith: { _, latest in latest }
         )
@@ -19,7 +19,7 @@ extension Library {
             item.name = item.name.trimmed(to: 300)
             item.amount = item.amount.trimmed(to: 60)
             guard !item.name.isEmpty, grocery(item.id) == nil else { continue }
-            if let aisle = known[item.key] { item.aisle = aisle }
+            if let aisle = known[item.food.id] { item.aisle = aisle }
             // A little apart, so they keep their order.
             let record = GroceryRecord(item, addedAt: now.addingTimeInterval(Double(index) / 1000))
             context.insert(record)

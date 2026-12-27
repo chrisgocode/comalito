@@ -283,7 +283,13 @@ private struct EditGrocerySheet: View {
                         SectionTitle("For").padding(.top, 24).padding(.bottom, 4)
                         ForEach(line.items) { item in
                             if let title = item.recipeTitle {
-                                AmountRow(amount: item.amount, name: title, hasColumn: !line.amount.isEmpty)
+                                AmountRow(
+                                    amount: item.amount,
+                                    name: title,
+                                    // "1 egg yolk", when the line says eggs.
+                                    note: item.name.lowercased() == line.name.lowercased() ? nil : item.name,
+                                    hasColumn: !line.amount.isEmpty
+                                )
                             }
                         }
                     }
@@ -329,7 +335,7 @@ extension Aisle {
         case .spices: "Spices"
         case .frozen: "Frozen"
         case .drinks: "Drinks"
-        case .household: "Household"
+        case .household: "Cleaning and paper"
         case .other: "Everything else"
         }
     }

@@ -23,7 +23,7 @@ import Testing
         ("4", "garlic cloves, minced", 1.0, "4 cloves", "garlic"),
         ("1 cup", "finely chopped cilantro", 2, "2 cups", "cilantro"),
         ("½", "cebolla picada", 1, "½", "cebolla"),
-        ("1 can", "chopped tomatoes (14 oz)", 1, "1 can", "tomatoes"),
+        ("1 can", "chopped tomatoes (14 oz)", 1, "1 can", "chopped tomatoes"),
         ("some", "salt, to taste", 3, "", "salt"),
         ("2", "dientes de ajo", 1, "2 dientes", "ajo"),
     ])
@@ -57,7 +57,7 @@ import Testing
             Grocery(name: "red onion", amount: "1", recipeTitle: "Pozole"),
             Grocery(name: "onion", amount: "5", isChecked: true),
         ])
-        #expect(lines.map(\.name) == ["onion", "rice", "red onion", "onion"])
+        #expect(lines.map(\.name) == ["onions", "rice", "red onion", "onion"])
         #expect(lines.map(\.amount) == ["3", "2 cups", "1", "5"])
         #expect(lines.first?.recipes == ["Arroz", "Pozole"])
     }

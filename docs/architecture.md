@@ -85,6 +85,18 @@ These take the same road as a recording. A `Transcript` marked as written goes t
 - **A share extension** hands things over through an App Group folder (`Inbox`). It does no work itself: extensions get little memory and time. Apps share the same link as an address, text, bytes or "plain text", so `SharedThing` reads every form. The app picks things up when it opens.
 - **A recipe with a `link` can't be published** (decided December 2026). It belongs to whoever wrote the page. The app doesn't offer it, and the server refuses it. The link itself can be shared.
 
+### One line for one thing to buy
+
+"1 egg yolk" and "1 large egg" are "2 eggs". `GroceryLine.lines` puts the list together, from entries that stay as the recipes wrote them.
+
+- **Rules, not a model.** `FoodTable` says what about 130 common foods are called in English and Spanish, what comes out of one (a yolk, juice, zest), and what a piece or a cup weighs. The answer is the same on every phone, offline, and at once: 2 ms for 700 entries on a Mac, 10 ms more the first time.
+- **Only whole names match.** An egg noodle is never an egg. Sizes, freshness and cutting words are taken away first, so a food that isn't in the table still finds itself.
+- **Merge only if buying one thing serves both recipes.** Butter joins unsalted butter and the line says unsalted. Unsalted and salted stay two lines. A can of tomatoes isn't with the tomatoes, nor a jar of thyme with the bunch.
+- **Never too little.** A yolk and a white of one recipe are one egg. Of two recipes they are two. What isn't sold in parts is rounded up.
+- In Mexico "limón" is a lime and in Spain a lemon, so it is neither.
+- Nothing merged is saved. A better table also helps lists that exist, and two phones with different app versions can't damage each other's list.
+- A wrong merge can be undone with "Keep apart", which is saved with the entry.
+
 ## Data model
 
 | Record | Notes |
@@ -189,5 +201,5 @@ Signed-out recipes and all audio exist only on the phone and in its device backu
 - **CloudKit for private data plus Cloudflare for social:** two sync systems and two sources of truth for one recipe.
 - **Whisper on the phone or server:** a 600 MB+ download or audio leaving the phone, for a job Apple's built-in model already does.
 - **Durable Objects now:** nothing in v1 is live or collaborative.
-- **A model that plans the week or sorts the groceries:** word lists and a score of stars and dates do both at once, offline, for free, and never suggest a dish nobody in the house cooks.
+- **A model that plans the week, or sorts and merges the groceries:** word lists and a score of stars and dates do both at once, offline, for free, and never suggest a dish nobody in the house cooks.
 - **Likes and comments:** forking is the social act. Comments also add most of the moderation work.

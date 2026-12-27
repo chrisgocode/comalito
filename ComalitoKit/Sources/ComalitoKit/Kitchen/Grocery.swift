@@ -11,6 +11,8 @@ public struct Grocery: Hashable, Identifiable, Sendable {
     public var recipeID: UUID?
     public var recipeTitle: String?
     public var planID: UUID?
+    /// Kept on its own line, although it looks like something else on the list.
+    public var isApart = false
 
     public init(
         id: UUID = UUID(),
@@ -25,11 +27,18 @@ public struct Grocery: Hashable, Identifiable, Sendable {
         self.id = id
         self.name = name
         self.amount = amount
-        self.aisle = aisle ?? .of(name, unit: Amount(amount)?.unit ?? "")
+        self.aisle = aisle ?? Self.aisle(of: name, unit: Amount(amount)?.unit ?? "")
         self.isChecked = isChecked
         self.recipeID = recipeID
         self.recipeTitle = recipeTitle
         self.planID = planID
+    }
+
+    /// A food with many names is looked for under its plainest one too.
+    private static func aisle(of name: String, unit: String) -> Aisle {
+        let aisle = Aisle.of(name, unit: unit)
+        guard aisle == .other, let food = FoodName.of(name).food else { return aisle }
+        return .of(food.name.one, unit: unit)
     }
 
     /// From a recipe's line: what to buy, without how to cut it. `factor` is for more or fewer people.
@@ -37,22 +46,31 @@ public struct Grocery: Hashable, Identifiable, Sendable {
         var amount = Amount.display(ingredient.amount, scaledBy: factor)
         // "Some" is no help in a shop.
         if Amount(amount) == nil { amount = "" }
-        var name = Self.toBuy(ingredient.name)
-        // "2 garlic cloves" is "2 cloves" of "garlic", so it adds up with "3 cloves garlic".
-        if var number = Amount(amount), number.unit.isEmpty {
-            var words = name.split(separator: " ").map(String.init)
-            if words.count > 1, let last = words.last, ["clove", "stalk", "sprig"].contains(Words.stem(last)) {
-                words.removeLast()
-                name = words.joined(separator: " ")
-                number.unit = last.lowercased()
-                amount = number.text
-            } else if words.count > 2, Words.stem(words[0]) == "diente", words[1] == "de" {
-                number.unit = words[0].lowercased()
-                name = words.dropFirst(2).joined(separator: " ")
-                amount = number.text
-            }
+        var name = Self.toBuy(ingredient.name, isCanned: KitchenUnit(Amount(amount)?.unit ?? "").key == "can")
+        if var number = Amount(amount), KitchenUnit(number.unit).key.isEmpty, let (unit, rest) = Self.unit(in: name) {
+            number.unit = unit
+            name = rest
+            amount = number.text
         }
         self.init(name: name, amount: amount)
+    }
+
+    /// "Garlic cloves" are cloves of garlic, and "small head of garlic" is a head, so they add up with other garlic.
+    private static func unit(in name: String) -> (unit: String, rest: String)? {
+        var words = name.split(separator: " ").map(String.init)
+        guard words.count > 1 else { return nil }
+        if ["clove", "stalk", "sprig"].contains(Words.stem(words[words.count - 1])) {
+            let unit = words.removeLast().lowercased()
+            return Words.stem(words[words.count - 1]) == "whole" ? nil : (unit, words.joined(separator: " "))
+        }
+        while words.count > 2, KitchenUnit.key(words[0]).isEmpty { words.removeFirst() }
+        let unit = words.removeFirst().lowercased()
+        guard Ingredient.units.contains(Words.stem(unit)), !KitchenUnit.key(unit).isEmpty else { return nil }
+        // "1 inch piece of ginger"
+        while words.count > 1, ["of", "de", "piece", "pieza", "trozo"].contains(words[0].lowercased()) {
+            words.removeFirst()
+        }
+        return (unit, words.joined(separator: " "))
     }
 
     /// From what someone types: "2 lb chicken" or just "napkins".
@@ -67,48 +85,81 @@ public struct Grocery: Hashable, Identifiable, Sendable {
     }
 
     /// Nearly every kitchen has these, so they aren't added unless asked for.
-    public var isStaple: Bool { Self.staples.contains(key) }
+    public var isStaple: Bool { Self.staples.contains(food.id) }
 
-    /// The same for the same food, however it is written: "onions", "large onion".
-    var key: String {
-        var words = Words.stems(in: name).filter { !Self.unimportant.contains($0) }
-        // Nobody buys a white one and a yellow one. Red and green onions are something else.
-        if words.contains(where: ["onion", "cebolla"].contains) {
-            words.removeAll { ["white", "yellow", "brown", "blanca", "amarilla"].contains($0) }
+    /// What it is, however it is written: "onions" and "large white onion" are one food.
+    var food: FoodName {
+        // Someone said it is something of its own.
+        if isApart { return FoodName(id: "=\(Words.key(name))") }
+        return Self.foods.value(for: "\(name)|\(amount)|\(aisle == .drinks)") { readFood() }
+    }
+
+    private static let foods = Remembered<FoodName>()
+
+    private func readFood() -> FoodName {
+        var food = FoodName.of(name)
+        let unit = Amount.parts(amount).first.map { KitchenUnit($0.unit) }
+        // "1 pepper" is a vegetable, "1 tsp pepper" is not.
+        if food.id == "black pepper", unit?.key == "", let bell = Lexicon.shared.foods["bell pepper"],
+            ["pepper", "peppers"].contains(Words.key(name))
+        {
+            food.id = bell.id
+            food.food = bell
         }
-        return words.isEmpty ? Words.key(name) : words.joined(separator: " ")
+        // A teaspoon of thyme comes from a jar, unless it says fresh.
+        if food.food?.isHerb == true, !food.isFresh, food.id != "cilantro", unit?.system != .metric,
+            case .volume(5)? = unit?.measure
+        {
+            food.id = "dried \(food.id)"
+            food.food = Lexicon.shared.foods[food.id]
+        }
+        // A can of tomatoes isn't with the tomatoes.
+        if food.isCanned || unit?.key == "can" || unit?.key == "jar", food.food?.isOnShelf != true, aisle != .drinks,
+            [.produce, .meat, .dairy].contains(Aisle.of(name))
+        {
+            food = FoodName(id: "canned \(food.id)", kinds: food.kinds, isSpanish: food.isSpanish)
+        }
+        // Egg whites from a carton are not eggs.
+        if let part = food.part, !amount.isEmpty,
+            !Amount.parts(amount).allSatisfy({ Tally.wholes($0, of: part, times: food.count ?? 1) != nil })
+        {
+            food = FoodName(id: Words.stems(in: name).joined(separator: " "), isSpanish: food.isSpanish)
+        }
+        return food
     }
 
     private static let staples: Set<String> = [
-        "salt", "pepper", "black pepper", "salt and pepper", "salt pepper", "water", "sea salt", "kosher salt", "ice",
-        "oil", "olive oil", "vegetable oil", "sal", "pimienta", "pimienta negra", "sal y pimienta", "agua", "hielo",
-        "aceite", "aceite de oliva", "aceite vegetal",
+        "salt", "black pepper", "salt pepper", "water", "ice", "olive oil", "vegetable oil",
     ]
-    private static let unimportant: Set<String> = [
-        "fresh", "large", "medium", "small", "big", "ripe", "of", "whole", "fresco", "fresca", "grande", "mediano",
-        "mediana", "chico", "chica", "maduro", "madura",
-    ]
-    private static let cuts: Set<String> = [
+    static let cuts: Set<String> = [
         "finely", "roughly", "coarsely", "freshly", "thinly", "thickly", "lightly", "chopped", "minced", "diced",
         "sliced", "grated", "peeled", "melted", "softened", "toasted", "packed", "heaped", "squeezed", "beaten",
         "cubed", "finamente", "picado", "picada", "picados", "picadas", "rallado", "rallada", "pelado", "pelada",
         "pelados", "peladas", "cortado", "cortada", "derretida", "troceado", "troceada", "exprimido", "and", "y",
     ]
 
-    private static func toBuy(_ name: String) -> String {
+    private static func toBuy(_ name: String, isCanned: Bool) -> String {
         let text = name.replacing(/\s*\([^)]*\)/, with: "")
             .replacing(
                 /\s+(?:for (?:garnish|serving|frying|dusting|greasing)|to (?:taste|serve|garnish)|al gusto|para (?:servir|decorar|adornar|freír)|plus more\b.*|en (?:cubos|rodajas|trozos|tiras)|cut into\b.*)$/
                     .ignoresCase(),
                 with: ""
             )
-        // What comes after a comma says how to prepare it.
-        var words = (text.split(separator: ",").first.map(String.init) ?? text)
-            .split(separator: " ").map(String.init)
-        let isCut = { (word: String) in cuts.contains(Words.key(word)) }
-        while words.count > 1, let first = words.first, isCut(first) { words.removeFirst() }
-        while words.count > 1, let last = words.last, isCut(last) { words.removeLast() }
-        return words.isEmpty ? name : words.joined(separator: " ")
+        let (head, rest) = FoodName.head(of: text)
+        var words = head.split(separator: " ").map(String.init)
+        // A few words after a comma say what to buy.
+        let kind =
+            rest
+            .matches(of: /\b(?:boneless|skinless|bone[- ]in|skin[- ]on|unsalted|low[- ]sodium)\b/.ignoresCase())
+            .map { String($0.output) }.filter { !words.contains($0) }
+        /// Chopped onion is an onion. Minced beef isn't beef, and chopped tomatoes in a can are bought chopped.
+        func isCut(_ word: String, leaving rest: ArraySlice<String>) -> Bool {
+            guard !isCanned, !rest.isEmpty, cuts.contains(Words.key(word)) else { return false }
+            return FoodName.of(words.joined(separator: " ")).id == FoodName.of(rest.joined(separator: " ")).id
+        }
+        while let first = words.first, isCut(first, leaving: words.dropFirst()) { words.removeFirst() }
+        while let last = words.last, isCut(last, leaving: words.dropLast()) { words.removeLast() }
+        return words.isEmpty ? name : (kind + words).joined(separator: " ")
     }
 }
 
@@ -127,83 +178,101 @@ public struct GroceryLine: Hashable, Identifiable, Sendable {
         return items.compactMap(\.recipeTitle).filter { seen.insert($0).inserted }
     }
 
-    /// In the order things were added.
+    /// In the order things were added. What is on the list stays as it was written; only the lines are put together,
+    /// every time, so a better `FoodTable` also helps old lists.
     public static func lines(_ groceries: [Grocery]) -> [GroceryLine] {
-        var order: [String] = []
-        var groups: [String: [Grocery]] = [:]
-        for item in groceries {
-            // Something bought already isn't part of what is needed now.
-            let id = "\(item.key)|\(item.isChecked)"
-            if groups[id] == nil { order.append(id) }
-            groups[id, default: []].append(item)
+        struct Group {
+            var id: String
+            var kinds: Set<String>
+            var isChecked: Bool
+            var items: [(index: Int, grocery: Grocery, food: FoodName)]
         }
-        return order.compactMap { id in
-            guard let items = groups[id], let first = items.first else { return nil }
-            // The shortest is the plainest: "onion" rather than "large white onion".
-            let name = items.map(\.name).min { $0.count < $1.count } ?? first.name
+        var groups: [Group] = []
+        var places: [String: [Int]] = [:]
+        // The most particular ones first, so plain "butter" joins "unsalted butter" and buying that serves both.
+        let all = groceries.enumerated().map { (index: $0.offset, grocery: $0.element, food: $0.element.food) }
+            .sorted {
+                ($1.food.kinds.count, $0.food.kinds.sorted().joined(), $0.index)
+                    < ($0.food.kinds.count, $1.food.kinds.sorted().joined(), $1.index)
+            }
+        for item in all {
+            // Something bought already isn't part of what is needed now.
+            let id = "\(item.food.id)|\(item.grocery.isChecked)"
+            let kinds = item.food.kinds
+            let place = places[id]?.last { groups[$0].kinds.isSuperset(of: kinds) }
+            if let place {
+                groups[place].items.append(item)
+            } else {
+                places[id, default: []].append(groups.count)
+                groups.append(Group(id: id, kinds: kinds, isChecked: item.grocery.isChecked, items: [item]))
+            }
+        }
+        for index in groups.indices { groups[index].items.sort { $0.index < $1.index } }
+        return groups.sorted { ($0.items.first?.index ?? 0) < ($1.items.first?.index ?? 0) }.map { group in
+            let (name, amount) = say(group.items.map { ($0.grocery, $0.food) }, kinds: group.kinds)
             return GroceryLine(
-                id: id,
+                id: ([group.id] + group.kinds.sorted()).joined(separator: "|"),
                 name: name,
-                amount: Amount.total(items.map(\.amount)),
-                aisle: items.last?.aisle ?? first.aisle,
-                isChecked: first.isChecked,
-                items: items
+                amount: amount,
+                aisle: group.items.last { $0.grocery.aisle != .other }?.grocery.aisle ?? .other,
+                isChecked: group.isChecked,
+                items: group.items.map(\.grocery)
             )
         }
+    }
+
+    private static func say(_ items: [(Grocery, FoodName)], kinds: Set<String>) -> (name: String, amount: String) {
+        let food = items[0].1.food
+        let isSpanish = items[0].1.isSpanish
+        var tally = Tally(food: food)
+        for (item, name) in items {
+            let source = item.planID ?? item.recipeID ?? item.id
+            let amounts = Amount.parts(item.amount)
+            if let part = name.part {
+                // "Juice of 2 lemons" has its number in the name.
+                for amount in amounts.isEmpty ? [name.count.map { Amount(low: $0) }].compactMap(\.self) : amounts {
+                    let count = amounts.isEmpty ? 1 : name.count ?? 1
+                    guard let wholes = Tally.wholes(amount, of: part, times: count) else { continue }
+                    tally.add(part: part.name, wholes, for: source)
+                }
+            } else {
+                for amount in amounts { tally.add(name.swells == 1 ? amount : amount.scaled(by: 1 / name.swells)) }
+            }
+        }
+        let total = tally.total(spanish: isSpanish)
+        let names = Set(items.map { Words.key($0.0.name) })
+        let isPart = items.contains { $0.1.part != nil || $0.1.swells != 1 }
+        // One thing is said as it was written.
+        if items.count == 1, !tally.isConverted, !isPart, Amount.parts(items[0].0.amount).count < 2 {
+            return (items[0].0.name, items[0].0.amount)
+        }
+        // The most particular name, of those the one that has the food's own name, and of those the plainest.
+        let own = food.map { [$0.name, $0.spanish].flatMap { [$0.one, $0.several] } } ?? []
+        let best = items.filter { $0.1.kinds.count == kinds.count && $0.1.part == nil }.map(\.0.name)
+            .min { first, second in
+                let (hasFirst, hasSecond) = (
+                    own.contains(where: first.hasSuffix), own.contains(where: second.hasSuffix)
+                )
+                return hasFirst == hasSecond ? first.count < second.count : hasFirst
+            }
+        if let food, kinds.isEmpty || best == nil, names.count > 1 || tally.isConverted || isPart {
+            let name = isSpanish ? food.spanish : food.name
+            return (food.isCounted && food.pieceName == nil ? name(total.count) : name.one, total.text)
+        }
+        guard var best else { return (items[0].0.name, total.text) }
+        // "2 red bell peppers"
+        if let food, food.isCounted, let name = [food.name, food.spanish].first(where: { best.hasSuffix($0.one) }) {
+            best = best.dropLast(name.one.count) + (food.pieceName == nil ? name(total.count) : name.one)
+        }
+        return (best, total.text)
     }
 }
 
 extension Amount {
-    /// Units that measure the same thing, with how much of the smallest each is.
-    private static let families: [[(unit: String, size: Double)]] = [
-        [("tsp", 1), ("tbsp", 3), ("cup", 48)],
-        [("cucharadita", 1), ("cucharada", 3), ("taza", 48)],
-        [("g", 1), ("kg", 1000)],
-        [("ml", 1), ("l", 1000)],
-        [("oz", 1), ("lb", 16)],
-    ]
-    private static let sameUnits = [
-        "teaspoon": "tsp", "tablespoon": "tbsp", "tbs": "tbsp", "gram": "g", "gramo": "g", "gr": "g", "kilo": "kg",
-        "kilogram": "kg", "kilogramo": "kg", "ounce": "oz", "pound": "lb", "liter": "l", "litre": "l", "litro": "l",
-        "milliliter": "ml", "mililitro": "ml", "cda": "cucharada", "cdita": "cucharadita",
-    ]
-
-    private static func plain(_ unit: String) -> String {
-        let stem = Words.stem(unit)
-        return sameUnits[stem] ?? stem
-    }
-
     /// "1 cup" and "4 tbsp" are "1¼ cups". What can't be added is listed: "2 cups + 1 can".
     static func total(_ amounts: [String]) -> String {
-        var sums: [(family: Int?, amount: Amount)] = []
-        for amount in amounts.compactMap({ Amount($0) }) {
-            let unit = plain(amount.unit)
-            let family = families.firstIndex { $0.contains { $0.unit == unit } }
-            let size = family.flatMap { families[$0].first { $0.unit == unit }?.size } ?? 1
-            let small = amount.scaled(by: size)
-            let match = sums.firstIndex { sum in
-                family == nil ? sum.family == nil && plain(sum.amount.unit) == unit : sum.family == family
-            }
-            guard let match else {
-                sums.append((family, small))
-                continue
-            }
-            let sum = sums[match].amount
-            let high = sum.high == nil && small.high == nil ? nil : (sum.high ?? sum.low) + (small.high ?? small.low)
-            sums[match].amount = Amount(low: sum.low + small.low, high: high, unit: sum.unit)
-        }
-        return sums.map { family, sum in
-            guard let family else { return sum.text }
-            // The largest unit that still gives a number people measure or weigh: not "1.06 lb".
-            let sizes = families[family]
-            let fits =
-                sizes.last { _, size in
-                    let count = sum.low / size
-                    return size == 48
-                        ? count >= 0.25 : size == 3 ? count >= 1 : count >= 1 && (count * 4) == (count * 4).rounded()
-                } ?? sizes[0]
-            return Amount(low: sum.low / fits.size, high: sum.high.map { $0 / fits.size }, unit: fits.unit).text
-        }
-        .joined(separator: " + ")
+        var tally = Tally(food: nil)
+        for amount in amounts.flatMap(parts) { tally.add(amount) }
+        return tally.total(spanish: false).text
     }
 }
