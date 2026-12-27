@@ -78,6 +78,24 @@ public struct WeekIdeas {
         return picked.map(\.id)
     }
 
+    /// Whether a dish could be dinner. A salsa or a cake is only planned by hand.
+    public static func isDinner(_ title: String) -> Bool {
+        // "Pollo en salsa verde" is chicken.
+        let dish = title.split(separator: /\s(?:with|in|and|con|en|y)\s/.ignoresCase()).first.map(String.init) ?? title
+        return Set(Words.stems(in: dish)).isDisjoint(with: notDinner)
+    }
+
+    private static let notDinner: Set<String> = Set(
+        """
+        salsa sauce dressing marinade vinaigrette gravy dip jam syrup broth stock guacamole frosting icing glaze
+        cake cupcake cheesecake cookies brownies muffin scone bread dough pudding tart fudge candy ice sorbet
+        smoothie juice lemonade tea coffee cocktail punch granola butter
+        aderezo vinagreta marinada adobo caldillo mermelada jarabe galletas pastelito panque flan gelatina helado
+        paleta churro buñuelos concha budin cajeta licuado jugo agua limonada atole champurrado horchata cafe ponche
+        """
+        .split(whereSeparator: \.isWhitespace).map(Words.stem)
+    )
+
     /// Stars count, and so does waiting: nothing for ten days after it was cooked, then more each week.
     private static func score(_ dish: Dish, now: Date) -> Double {
         let stars = dish.cooked.compactMap(\.stars)

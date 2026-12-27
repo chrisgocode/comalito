@@ -7,8 +7,8 @@ import SwiftData
     var name: String
     var amount: String
     private var aisleName: String
-    var isChecked: Bool
-    var recipeID: UUID?
+    public internal(set) var isChecked: Bool
+    public internal(set) var recipeID: UUID?
     var recipeTitle: String?
     var planID: UUID?
     public private(set) var addedAt: Date

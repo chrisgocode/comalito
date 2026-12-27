@@ -146,6 +146,21 @@ import Testing
         #expect(Set(week) == [loved.id, recent.id, disliked.id])
     }
 
+    @Test(arguments: [
+        ("Arroz con pollo", true), ("Pollo en salsa verde", true), ("Tacos de papa", true), ("Pasta with butter", true),
+        ("Salsa verde de molcajete", false), ("Tomato sauce", false), ("Carrot cake with walnuts", false),
+        ("Galletas de avena", false), ("Agua de jamaica", false),
+    ])
+    func `only dinners fill a week`(title: String, isDinner: Bool) {
+        #expect(WeekIdeas.isDinner(title) == isDinner)
+    }
+
+    @Test func `several things typed at once are several things`() {
+        let items = Grocery.typed("milk, 2 lb chicken, 1,5 kg papas\nnapkins")
+        #expect(items.map(\.name) == ["milk", "chicken", "papas", "napkins"])
+        #expect(items.map(\.amount) == ["", "2 lb", "1½ kg", ""])
+    }
+
     /// The store that build 8 left on phones.
     @Test func `opens a library from the first release and keeps everything`() throws {
         let folder = URL.temporaryDirectory.appending(path: "ComalitoTests/\(UUID())")

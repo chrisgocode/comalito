@@ -61,18 +61,28 @@ public struct Grocery: Hashable, Identifiable, Sendable {
         self.init(name: line.name, amount: line.amount)
     }
 
+    /// Several at once: "milk, eggs, 2 lb chicken".
+    public static func typed(_ text: String) -> [Grocery] {
+        text.split(separator: /,\s+|\n/).map { Grocery(typed: String($0)) }.filter { !$0.name.isEmpty }
+    }
+
     /// Nearly every kitchen has these, so they aren't added unless asked for.
     public var isStaple: Bool { Self.staples.contains(key) }
 
     /// The same for the same food, however it is written: "onions", "large onion".
     var key: String {
-        let words = Words.stems(in: name).filter { !Self.unimportant.contains($0) }
+        var words = Words.stems(in: name).filter { !Self.unimportant.contains($0) }
+        // Nobody buys a white one and a yellow one. Red and green onions are something else.
+        if words.contains(where: ["onion", "cebolla"].contains) {
+            words.removeAll { ["white", "yellow", "brown", "blanca", "amarilla"].contains($0) }
+        }
         return words.isEmpty ? Words.key(name) : words.joined(separator: " ")
     }
 
     private static let staples: Set<String> = [
         "salt", "pepper", "black pepper", "salt and pepper", "salt pepper", "water", "sea salt", "kosher salt", "ice",
-        "sal", "pimienta", "pimienta negra", "sal y pimienta", "agua", "hielo",
+        "oil", "olive oil", "vegetable oil", "sal", "pimienta", "pimienta negra", "sal y pimienta", "agua", "hielo",
+        "aceite", "aceite de oliva", "aceite vegetal",
     ]
     private static let unimportant: Set<String> = [
         "fresh", "large", "medium", "small", "big", "ripe", "of", "whole", "fresco", "fresca", "grande", "mediano",
