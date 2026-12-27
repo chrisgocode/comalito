@@ -18,7 +18,8 @@
 | This week | All of it, with who cooks | Two plans for one table is no plan |
 | Groceries | All of it, with who added and who ticked | The same |
 | Recipes | Only those in our cookbook | People keep drafts, surprises and family matters to themselves |
-| Meals of shared dishes | Photo, day, cook's name. Can be switched off, for all meals or for one | "Beto made it on Friday" is the point of a family cookbook |
+| Meals | Photo, day, cook's name and what they say about it. Each meal has "Who sees this plate", and starts at home. "Show my plates" switches where new ones start | "Beto made it on Friday" is the point of a family cookbook |
+| Likes and replies on a meal shown only at home | Everyone at home, and nobody else, also if the meal is opened to followers later | They were said at the table |
 | Stars, meal notes | Never | They are honest because nobody at home reads them. Fill the week still uses your own |
 | Recordings | Never | Audio never leaves the phone. Changing that needs its own decision |
 | Changes from before sharing | Never | The reasons were written for yourself. Sharing starts at the recipe as it is now |
@@ -63,6 +64,7 @@ Already in a household: leave that one first. The screen says so and opens it.
 ## This week
 
 - A dish can say who cooks. In its ••• menu: the names, or nobody yet.
+- The first dish of today is on Home for everyone, "Tonight, Mamá cooks", until somebody has cooked it.
 - Whoever taps Cooked it gets the plate. The week shows it to everyone: "Cooked by Mamá".
 - Fill the week picks from our cookbook and your own recipes, by your own stars. If it picks one that is only yours, it goes in the plan by name, and only you can open it. The menu offers to put it in our cookbook.
 

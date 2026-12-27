@@ -13,9 +13,9 @@ The app was first called Comalito. The code, bundle ID and web address keep that
 - **Plan the week** from your own recipes, by hand or with one tap.
 - **Groceries.** One list in the order of a shop, with amounts for several recipes added up.
 - **Cook.** One step at a time, with the amounts it needs and timers that ring when the phone is locked.
-- **Meals.** Every meal you've cooked, with its photo, stars and notes.
+- **Meals.** Every meal you've cooked, with its photo, stars and notes. You choose who sees each one: only you, your household, or people who follow you.
 - **Changes.** Every edit is kept, with why you made it.
-- **Friends.** Recipes are private until you publish them. Follow people, make their recipes yours, and see what they changed in yours.
+- **Home.** What people at home and people you follow cooked and shared. Like it, reply with words or your own plate, make the recipe yours, or plan it. Recipes are private until you publish them.
 
 It works without an account and without a connection. Signing in keeps recipes the same on all your devices.
 

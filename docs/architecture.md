@@ -6,10 +6,10 @@ People who eat together can share a week, a grocery list and a cookbook: [househ
 
 ## Principles
 
-1. **The phone is the source of truth.** Everything except the social tab works offline and signed out, once the speech model for your language has downloaded.
+1. **The phone is the source of truth.** Everything except what other people share works offline and signed out, once the speech model for your language has downloaded.
 2. **Nothing the user made is ever lost.** Save locally first, keep every version, and make every request safe to repeat.
 3. **The model proposes, code checks, the user decides.** A generated recipe is a draft until it is reviewed.
-4. **Private by default.** Recordings and the meal diary never become public. Publishing a recipe is a deliberate act.
+4. **Private by default.** Recordings, stars and meal notes are never shown to anybody. Publishing a recipe and showing a meal to followers are deliberate acts, one at a time.
 
 ## Overview
 
@@ -104,7 +104,9 @@ These take the same road as a recording. A `Transcript` marked as written goes t
 | `recipe` | UUID made on the phone. Current content, current version, and where it was forked from |
 | `recipe_version` | Every saved edit, with a UUID, its parent version and an optional note about why. Powers history, restore and conflict recovery |
 | `publication` | The one version of a recipe that others can see, and its review state. Public reads use only this |
-| `meal` | One time you cooked: date, photo, stars, note, optional recipe and its version. Always private |
+| `meal` | One time you cooked: date, photo, stars, note, optional recipe and its version. `audience` says who sees it and `caption` is what they read. Stars and note never leave the owner's own devices and rows |
+| `meal_post` | What others may see of a meal. Made by the server, without a column for stars or notes |
+| `like`, `reply` | On a shared meal or a public recipe |
 | `entry` | A grocery or a planned meal: small, private, no history. The server keeps both in one table and doesn't look inside |
 | `photo` | One per meal, immutable. A 2,048 px image and a 480 px thumbnail, with location metadata removed on the phone |
 | `follow`, `block`, `report` | Social and safety |
@@ -126,7 +128,7 @@ Every record carries a schema number. An app that is too old to understand a rec
 - Every changed row takes its own number from a per-user counter, in the same batch as the write. This includes changes made by the server, such as a review result.
 - The Worker reads all tables in one batch, merges by number, and returns a cursor equal to the last number sent. The phone saves the page and the cursor in one transaction.
 - Replies include a `syncEpoch` kept in Worker configuration. If it changes, after a database restore, phones pull from zero and push anything the server is missing.
-- An app update that raises the schema number also pulls from zero. The current number is 2, for links on recipes. A record is only marked 2 if it has one, so older apps can still edit the rest. Deploy the server before the app.
+- An app update that raises the schema number also pulls from zero. The current number is 4, for who sees a meal. A record is only marked with the lowest number that can hold it, so older apps can still edit the rest. Deploy the server before the app.
 
 **A household** has a second stream with its own counter and cursor, for what its people share. The server decides whose list a grocery or a plan goes to, and checks membership in the same batch as every write. See [household](household.md).
 
@@ -153,9 +155,24 @@ Every record carries a schema number. An app that is too old to understand a rec
 - If the check is down, the job retries. Nothing goes public unchecked. Cron works from job state in D1, not from queue messages, which expire.
 - Display names, bios and profile photos go through the same check.
 - Any recipe or profile can be reported, and any user blocked. A block removes follows both ways and hides both people from each other. Reports and held items alert the operator.
-- The feed is a query over the people you follow, read from the primary in v1 so that blocks and unpublishing take effect immediately.
 - Each public recipe has a web page, so it can be shared with people who don't have the app.
 
+## The home page
+
+Shared meals and public recipes of the people you follow, the people at home and yourself, newest first (decided December 2026).
+
+- **Each meal says who sees it:** `me`, `home` or `followers`. A new one starts with the household, or with only you. A meal from before this has no audience and never appears, because nobody agreed to it.
+- **`meal_posts` follows the meal.** It is written in the same batch as `meal.save`, and the stored meal decides, so a change that lost against a newer one changes nothing. It holds a copy of what others see and has no place for stars or notes.
+- **At home it shows at once. Followers wait for a check** of the exact words and photo, by the same models as recipes. A change to anything they see hides it from them and starts again; a change to stars or notes doesn't. If the check is down, it waits.
+- **Anyone can follow anyone,** so "People who follow me" is treated as public, and the screen says so. Followers are listed in You and can be blocked.
+- **One rule for who sees what.** `SEES_MEAL` and `SEES_RECIPE` in `lib/posts.ts` are part of every read, like and reply, and of photo requests. A household counts only while both people are in it.
+- **Likes and replies made while a meal is only for home stay there.** They carry the household's ID, so opening the meal to followers later doesn't show them what was said at the table.
+- **Replies outside home are checked before they are saved,** so the writer knows at once. At home they aren't. If the check is down, nothing is saved and the app says to try again.
+- **Names:** people at home are called what they are called there, everyone else by their public name. A public name and handle are asked for once, before the first thing outside home.
+- A recipe appears when it is first published. Publishing changes doesn't move it up again.
+- The page is read from the primary, so blocks and taking something back work immediately. It asks for 20 at a time, by time and ID. The phone keeps the last page for offline.
+- Three different people reporting a meal or a reply hides it until somebody has looked.
+- `/v1/feed` stays until no build before the home page is in use.
 ## Server drafting
 
 **The server writes first, the phone is the backup** (decided December 2026). Phones on older systems have a noticeably weaker model: it missed ingredients and copied sentences instead of writing steps. On a long, messy Spanish recording, Gemma found every ingredient and wrote ten clear steps in about 17 seconds, for well under a tenth of a cent.
@@ -204,4 +221,5 @@ Signed-out recipes and all audio exist only on the phone and in its device backu
 - **Whisper on the phone or server:** a 600 MB+ download or audio leaving the phone, for a job Apple's built-in model already does.
 - **Durable Objects now:** nothing in v1 is live or collaborative.
 - **A model that plans the week, or sorts and merges the groceries:** word lists and a score of stars and dates do both at once, offline, for free, and never suggest a dish nobody in the house cooks.
-- **Likes and comments:** forking is the social act. Comments also add most of the moderation work.
+- **A feed that is ranked, or shows people you don't follow:** newest first can be read to the end, and then it says so.
+- **Notifications for likes and replies, for now:** they need Apple's push service and a key for it.
