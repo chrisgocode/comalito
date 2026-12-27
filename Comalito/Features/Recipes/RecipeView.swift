@@ -16,6 +16,8 @@ struct RecipeView: View {
     @State private var changes: [DatedChange] = []
     @State private var sheet: Sheet?
     @State private var isDeleting = false
+    /// A copy is about to take this screen's place.
+    @State private var isCopying = false
 
     enum Sheet: Identifiable {
         case edit, visibility, meal, groceries, plan, questions, check(MemoRecord)
@@ -100,7 +102,9 @@ struct RecipeView: View {
         .task { try? model.library.markOpened(recipe.id) }
         .onDisappear { model.player.stop() }
         // Whoever it belongs to left, or this person did. There is a copy in its place.
-        .onChange(of: recipe.deletedAt) { _, gone in if gone != nil, !recipe.isMine { dismiss() } }
+        .onChange(of: recipe.deletedAt) { _, gone in
+            if gone != nil, !recipe.isMine, !isCopying { dismiss() }
+        }
     }
 
     @ViewBuilder private var groceriesButton: some View {
@@ -321,11 +325,15 @@ struct RecipeView: View {
 
     private func keepCopy() {
         var copy: UUID?
-        guard model.save({ copy = try model.library.keepCopy(of: recipe.id) }) else { return }
+        isCopying = true
+        guard model.save({ copy = try model.library.keepCopy(of: recipe.id) }) else { return isCopying = false }
         guard let record = copy.flatMap({ model.library.recipe($0) }) else { return }
         // The list underneath is the same in every tab, so the copy opens where recipes are.
-        dismiss()
-        model.section = .recipes
+        // Going back and replacing the path at once would leave an empty screen.
+        if model.section != .recipes {
+            dismiss()
+            model.section = .recipes
+        }
         model.recipePath = NavigationPath([record])
     }
 }

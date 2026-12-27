@@ -23,6 +23,9 @@ extension Color {
     static let action = Color(light: 0x17191B, dark: 0xF2F4F0)
     static let onAction = Color(light: 0xFFFFFF, dark: 0x17191B)
 
+    /// A switch that is on. Its knob is always white, so this stays darker than `action` in the dark.
+    static let switchOn = Color(light: 0x17191B, dark: 0x7F8680)
+
     /// Changed, and only that.
     static let masa = Color(light: 0xF0C853, dark: 0xF0C853)
     static let onMasa = Color(light: 0x191500, dark: 0x191500)

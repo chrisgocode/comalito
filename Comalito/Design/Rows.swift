@@ -163,7 +163,7 @@ struct SwitchRow: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
-            .tint(Color.action)
+            .tint(Color.switchOn)
             .padding(.vertical, 8)
             .frame(minHeight: 48)
             Rectangle().fill(Color.line).frame(height: 0.5)
@@ -178,9 +178,11 @@ struct PointRow: View {
     var title: LocalizedStringKey
     var text: LocalizedStringKey
 
+    @ScaledMetric(relativeTo: .title3) private var iconWidth = 30.0
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Image(systemName: icon).font(.title3).frame(width: 30).accessibilityHidden(true)
+            Image(systemName: icon).font(.title3).frame(width: iconWidth).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).type(.button)
                 Text(text).type(.supporting).foregroundStyle(Color.secondaryInk)
@@ -196,6 +198,8 @@ struct FactRow: View {
     var icon: String
     var text: LocalizedStringKey
 
+    @ScaledMetric(relativeTo: .subheadline) private var iconWidth = 22.0
+
     init(_ icon: String, _ text: LocalizedStringKey) {
         self.icon = icon
         self.text = text
@@ -203,7 +207,7 @@ struct FactRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: icon).font(.subheadline).foregroundStyle(Color.secondaryInk).frame(width: 22)
+            Image(systemName: icon).font(.subheadline).foregroundStyle(Color.secondaryInk).frame(width: iconWidth)
                 .accessibilityHidden(true)
             Text(text).type(.body)
         }

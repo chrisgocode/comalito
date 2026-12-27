@@ -25,7 +25,7 @@ struct HouseholdView: View {
     @State private var table: Int?
     @State private var renaming: Renaming?
     @State private var newName = ""
-    @State private var removing: PersonRecord?
+    @State private var removing: UUID?
     @State private var isLeaving = false
     @State private var isWorking = false
 
@@ -69,18 +69,6 @@ struct HouseholdView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { saveName() }
         }
-        .confirmationDialog(
-            "Remove \(removing?.name ?? "")?",
-            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-            titleVisibility: .visible,
-            presenting: removing
-        ) { person in
-            Button("Remove \(person.name ?? "")", role: .destructive) {
-                change { try await $0.removeFromHousehold(person.id) }
-            }
-        } message: { person in
-            Text("Both sides keep every recipe in our cookbook, the week and the groceries. Nothing new is shared.")
-        }
         .sheet(isPresented: $isLeaving) { LeaveView(recipes: recipes.count) }
         .onChange(of: households.isEmpty) { _, isGone in if isGone { dismiss() } }
         .task(id: table) {
@@ -105,17 +93,31 @@ struct HouseholdView: View {
                     Text(person.name ?? "").type(.dishName)
                     Text(detail(person, home)).type(.supporting).foregroundStyle(Color.secondaryInk)
                 }
+                .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 if !isMe, home.startedByID == model.library.me {
                     Menu {
                         Button("Remove \(person.name ?? "")", systemImage: "person.badge.minus", role: .destructive) {
-                            removing = person
+                            removing = person.id
                         }
                     } label: {
                         Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect)
                     }
                     .accessibilityLabel("More for \(person.name ?? "")")
+                    .confirmationDialog(
+                        "Remove \(person.name ?? "")?",
+                        isPresented: Binding(get: { removing == person.id }, set: { if !$0 { removing = nil } }),
+                        titleVisibility: .visible
+                    ) {
+                        Button("Remove \(person.name ?? "")", role: .destructive) {
+                            change { try await $0.removeFromHousehold(person.id) }
+                        }
+                    } message: {
+                        Text(
+                            "Both sides keep every recipe in our cookbook, the week and the groceries. Nothing new is shared."
+                        )
+                    }
                 }
             }
             line

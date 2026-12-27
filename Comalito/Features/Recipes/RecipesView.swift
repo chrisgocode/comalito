@@ -50,7 +50,9 @@ struct RecipesView: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar { toolbar }
             .navigationDestination(for: RecipeRecord.self) { recipe in
-                RecipeView(recipe: recipe).navigationTransition(.zoom(sourceID: recipe.id, in: comals))
+                // A copy can take the place of the recipe it was made from.
+                RecipeView(recipe: recipe).id(recipe.id)
+                    .navigationTransition(.zoom(sourceID: recipe.id, in: comals))
             }
             .navigationDestination(for: MealRecord.self) { MealView(meal: $0) }
             .navigationDestination(for: Destination.self) { $0.screen }
@@ -210,8 +212,9 @@ struct RecipeRow: View {
         if let news { return news }
         let cooked =
             meals.isEmpty ? String(localized: "not cooked yet") : String(localized: "cooked \(meals.count.times)")
-        let text = recipe.from.map { String(localized: "from \($0), \(cooked)") } ?? cooked
-        return recipe.from == nil ? text.prefix(1).localizedUppercase + text.dropFirst() : text
+        let from = recipe.from ?? model.library.name(of: recipe.ownerID)
+        let text = from.map { String(localized: "from \($0), \(cooked)") } ?? cooked
+        return from == nil ? text.prefix(1).localizedUppercase + text.dropFirst() : text
     }
 }
 

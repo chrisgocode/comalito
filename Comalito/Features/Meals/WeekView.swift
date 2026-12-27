@@ -315,22 +315,22 @@ private struct PlannedDish: View {
         return (dish.plan.servings ?? recipe.content.servings).map { String(localized: "Serves \($0)") }
     }
 
+    /// Not a picker, because its label doesn't show in a menu, and a section around it loses its own.
     private var whoCooks: some View {
-        Picker(
-            selection: Binding(
-                get: { dish.plan.cookID },
-                set: { cook in _ = model.save { try model.library.setCook(dish.plan.id, cook) } }
-            )
-        ) {
+        Section("Who cooks on \(dish.plan.day.date.formatted(.dateTime.weekday(.wide)))") {
             // This person first.
             ForEach(people.sorted { first, _ in first.id == model.library.me }) { person in
-                Text(model.library.called(person.id)).tag(UUID?.some(person.id))
+                Toggle(model.library.called(person.id), isOn: cooks(person.id))
             }
-            Text("Nobody yet").tag(UUID?.none)
-        } label: {
-            Text("Who cooks on \(dish.plan.day.date.formatted(.dateTime.weekday(.wide)))")
+            Toggle("Nobody yet", isOn: cooks(nil))
         }
-        .pickerStyle(.inline)
+    }
+
+    private func cooks(_ person: UUID?) -> Binding<Bool> {
+        Binding(
+            get: { dish.plan.cookID == person },
+            set: { _ in _ = model.save { try model.library.setCook(dish.plan.id, person) } }
+        )
     }
 
     @ViewBuilder private var menu: some View {

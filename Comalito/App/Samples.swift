@@ -206,6 +206,8 @@
                 } catch {
                     model.problem = "The demo recipes couldn’t be made."
                 }
+                // `-link <address>` opens a shared recipe or an invitation, which the simulator leaves to Safari.
+                if let link = UserDefaults.standard.string(forKey: "link").flatMap(URL.init) { model.open(link) }
             }
         }
 
