@@ -1,8 +1,10 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# Comalito
+# Comal
 
-A home recipe app for iPhone. Talk through a dish and Comalito writes the recipe, on the phone. Cook from it, photograph the meal, and note what to change next time. Share a recipe, and friends can make it theirs.
+A home recipe app for iPhone. Talk through a dish and Comal writes the recipe, on the phone. Cook from it, photograph the meal, and note what to change next time. Share a recipe, and friends can make it theirs.
+
+The app was first called Comalito. The code, bundle ID and web address keep that name.
 
 ![Talking, the recipe being written, and cooking with a timer](docs/design/screens.jpg)
 

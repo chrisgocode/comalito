@@ -132,7 +132,7 @@ struct VisibilityView: View {
 
     private var note: LocalizedStringKey {
         if isForAnyone {
-            "Comalito checks the recipe first. You can go back to Only me, but people who already made it theirs keep their copy."
+            "Comal checks the recipe first. You can go back to Only me, but people who already made it theirs keep their copy."
         } else if isShared {
             "Nobody new can open it, and its link stops working. People who already made it theirs keep their copy."
         } else {

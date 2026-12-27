@@ -133,7 +133,7 @@ struct SettingsView: View {
                 try await model.session.signOut()
                 model.libraryChanged()
             } catch {
-                model.problem = "Couldn’t sign out. Restart Comalito and try again."
+                model.problem = "Couldn’t sign out. Restart Comal and try again."
             }
         }
     }

@@ -75,13 +75,13 @@ extension Library {
     @concurrent private static func pack(_ recipes: Data, with library: URL) async throws -> URL {
         let files = FileManager.default
         let work = files.temporaryDirectory.appending(path: UUID().uuidString)
-        let folder = work.appending(path: "Comalito")
+        let folder = work.appending(path: "Comal")
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         try recipes.write(to: folder.appending(path: "recipes.json"))
         for name in ["photos", "memos"] {
             try files.copyItem(at: library.appending(path: name), to: folder.appending(path: name))
         }
-        let result = work.appending(path: "Comalito.zip")
+        let result = work.appending(path: "Comal.zip")
         var problem: NSError?
         var copy = Result<Void, any Error>.success(())
         // Asking to read a folder "for uploading" is how the system makes a zip.

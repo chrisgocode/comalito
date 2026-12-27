@@ -1,6 +1,6 @@
 # Architecture
 
-Comalito is a native iPhone app that owns the user's recipes, plus a small Cloudflare backend for sync and sharing. Evidence for the choices is in [research.md](research.md).
+Comal is a native iPhone app that owns the user's recipes, plus a small Cloudflare backend for sync and sharing. Evidence for the choices is in [research.md](research.md).
 
 ## Principles
 

@@ -237,7 +237,7 @@ private struct FirstRunView: View {
                 Message(
                     title: "Talk through a dish you know by heart",
                     text:
-                        "Or ask someone who does, and put the phone between you. English or Spanish. Comalito writes the recipe."
+                        "Or ask someone who does, and put the phone between you. English or Spanish. Comal writes the recipe."
                 ) {}
                 Button {
                     model.talk = .new

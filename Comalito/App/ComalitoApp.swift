@@ -63,7 +63,7 @@ struct ComalitoApp: App {
 private struct CannotOpenView: View {
     var body: some View {
         Message(
-            title: "Comalito can’t open your recipes",
+            title: "Comal can’t open your recipes",
             text:
                 "They are still on this iPhone. Restart it, check that it has free space, and look for an update in the App Store."
         ) {}

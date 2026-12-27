@@ -127,7 +127,7 @@ import SwiftUI
                 isImporting = false
                 talk = .memo(id)
             } catch {
-                problem = "Comalito couldn’t read that recording."
+                problem = "Comal couldn’t read that recording."
             }
         }
     }

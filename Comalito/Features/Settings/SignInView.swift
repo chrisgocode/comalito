@@ -73,7 +73,7 @@ struct SignInView: View {
         case .follow(let name): "Sign in to follow \(name)"
         case .makeItMine: "Sign in to make it yours"
         case .sendWords: "Sign in to send the words"
-        case .friends: "Sign in to Comalito"
+        case .friends: "Sign in to Comal"
         }
     }
 
@@ -121,7 +121,7 @@ struct SignInView: View {
                 problem = "Your old account is still being deleted. Try again in an hour."
                 nonce = Self.makeNonce()
             } catch {
-                problem = "Comalito couldn’t sign you in. Check your connection and try again."
+                problem = "Comal couldn’t sign you in. Check your connection and try again."
                 nonce = Self.makeNonce()
             }
             isWorking = false

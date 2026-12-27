@@ -10,7 +10,7 @@ public struct ServerError: Error, Hashable, Sendable {
     public var isTemporary: Bool { status >= 500 || status == 429 || status == 408 }
 }
 
-/// Talks to the Comalito server. Signs requests and renews access tokens by itself.
+/// Talks to the Comal server. Signs requests and renews access tokens by itself.
 public actor API {
     public nonisolated let baseURL: URL
     private let session: URLSession

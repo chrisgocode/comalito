@@ -31,7 +31,7 @@ struct CookTimer: Codable, Identifiable, Hashable {
     private(set) var timers: [CookTimer] = [] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(timers), forKey: Self.key) }
     }
-    /// The person turned alarms off for Comalito, so timers only ring while the app is open.
+    /// The person turned alarms off for Comal, so timers only ring while the app is open.
     private(set) var canOnlyRingHere = false
 
     private static let key = "cookTimers"

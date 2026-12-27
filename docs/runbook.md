@@ -24,7 +24,7 @@ Run the commands from `backend/`. Replace `sandbox` with `production` as needed.
 It needs, once:
 
 1. Your Apple account in Xcode, Settings, Accounts. Xcode then registers the bundle ID with Sign in with Apple and Associated Domains, and makes the certificate and profile.
-2. An app record in App Store Connect for `com.chrisgo.comalito`. Apple has no API for this step.
+2. An app record in App Store Connect for `com.chrisgo.comalito`. It exists: "Comal", 6852614740. Apple has no API for this step.
 
 Sandbox accounts and public recipes are separate from production and do not move over.
 

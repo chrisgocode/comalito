@@ -141,7 +141,7 @@ struct CookView: View {
                 }
             }
             if timers.canOnlyRingHere, !timers.timers.isEmpty {
-                Text("Alarms are off for Comalito, so keep it open to hear the timer.")
+                Text("Alarms are off for Comal, so keep it open to hear the timer.")
                     .type(.supporting).foregroundStyle(Color.secondaryInk)
             }
             TimelineView(.periodic(from: .now, by: 1)) { timeline in

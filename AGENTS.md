@@ -11,6 +11,7 @@ Read [docs/architecture.md](docs/architecture.md) before changing sync, publishi
 
 ## Rules
 
+- The app is called Comal in everything people read. Code, bundle ID and web addresses keep the older name, Comalito.
 - Commits carry only the author's own identity. No co-author or tool attribution. Commit small and often.
 - Run `make lint test` before committing. `make setup` installs the pre-commit hook.
 - No third-party Swift packages without a decision recorded in `docs/architecture.md`.

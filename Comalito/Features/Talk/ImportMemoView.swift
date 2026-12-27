@@ -16,7 +16,7 @@ struct ImportMemoView: View {
                         SectionTitle("From Voice Memos")
                         step(1, "Open the recording in Voice Memos.")
                         step(2, "Tap the menu, then Share.")
-                        step(3, "Choose Comalito.")
+                        step(3, "Choose Comal.")
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         SectionTitle("From Files")

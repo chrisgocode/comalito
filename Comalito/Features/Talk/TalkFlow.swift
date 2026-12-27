@@ -114,8 +114,8 @@ private struct TalkingView: View {
             .padding(Space.margin)
         case .microphoneOff:
             Message(
-                title: "The microphone is off for Comalito",
-                text: "Comalito can’t hear you until you turn it on. In Settings, tap Comalito, then Microphone."
+                title: "The microphone is off for Comal",
+                text: "Comal can’t hear you until you turn it on. In Settings, tap Comal, then Microphone."
             ) { typeButton }
             .padding(Space.margin)
         case .failed:
@@ -268,7 +268,7 @@ private struct MemoView: View {
             Message(
                 title: "No recipe in that recording",
                 text:
-                    "Comalito didn’t hear ingredients or steps. Move the phone closer and talk again, or type the recipe."
+                    "Comal didn’t hear ingredients or steps. Move the phone closer and talk again, or type the recipe."
             ) {}
             if let words = memo.transcript?.text, !words.isEmpty {
                 Text("“\(words)”").type(.transcript).foregroundStyle(Color.secondaryInk).lineLimit(6)
@@ -297,7 +297,7 @@ private struct MemoView: View {
         Message(
             title: "Your recording is saved",
             text:
-                "Your iPhone still has to download the language it needs to understand it. Connect to Wi-Fi and try again. Comalito also tries by itself."
+                "Your iPhone still has to download the language it needs to understand it. Connect to Wi-Fi and try again. Comal also tries by itself."
         ) {
             Button("Try again") { model.session.memos.process(id) }.buttonStyle(.primary).padding(.top, 8)
         }
@@ -443,7 +443,7 @@ private struct CannotWriteView: View {
             VStack(alignment: .leading, spacing: 20) {
                 Message(
                     title: "This iPhone can’t write the recipe by itself",
-                    text: "Comalito can send your words to its server to write it. The recording stays on this iPhone."
+                    text: "Comal can send your words to its server to write it. The recording stays on this iPhone."
                 ) {}
                 SectionTitle("What is sent")
                 Text(memo.transcript.map(RecipeWriter.wordsToSend) ?? "")

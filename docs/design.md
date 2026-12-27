@@ -1,4 +1,4 @@
-# Comalito, final design
+# Comal, final design
 
 A recipe is a comal. Each time you cook it, you leave a plate on it. The same iron sits over a gas flame when something is live: your voice, or a timer.
 
@@ -125,7 +125,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 
 Write it yourself: transcript above, form below. Tap a word to hear it from there. With the keyboard up the transcript shrinks to three lines.
 
-**Import memo.** Comalito registers as an app that opens audio, so it appears in the share sheet. "Choose a file" opens the document picker. Then straight to Writing.
+**Import memo.** Comal registers as an app that opens audio, so it appears in the share sheet. "Choose a file" opens the document picker. Then straight to Writing.
 
 **Cook mode.** Screen stays awake. The dial shows only on a step with a duration.
 - *Not started:* unlit ring, Start.

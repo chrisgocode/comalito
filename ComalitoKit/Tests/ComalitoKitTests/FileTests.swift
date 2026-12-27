@@ -79,7 +79,7 @@ import UniformTypeIdentifiers
         try unzip.run()
         unzip.waitUntilExit()
 
-        let root = folder.appending(path: "Comalito")
+        let root = folder.appending(path: "Comal")
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "recipes.json")))
         let everything = try #require(json as? [String: [[String: Any]]])
         #expect(everything["recipes"]?.count == 1)

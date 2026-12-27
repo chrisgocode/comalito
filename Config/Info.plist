@@ -10,7 +10,7 @@
 		<true/>
 	</dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Comalito listens while you talk through a recipe, then writes it down. The recording stays on your iPhone.</string>
+	<string>Comal listens while you talk through a recipe, then writes it down. The recording stays on your iPhone.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo of what you cooked to keep it with the recipe.</string>
 	<key>NSAlarmKitUsageDescription</key>

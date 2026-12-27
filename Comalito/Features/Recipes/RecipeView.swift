@@ -147,8 +147,8 @@ struct RecipeView: View {
         if recipe.isReadOnly {
             StatusBox(
                 icon: "arrow.down.circle",
-                title: "Update Comalito to edit this",
-                text: "It was saved by a newer Comalito."
+                title: "Update Comal to edit this",
+                text: "It was saved by a newer Comal."
             )
         }
         if let id = recipe.conflictVersionID, let mine = model.library.version(id) {
