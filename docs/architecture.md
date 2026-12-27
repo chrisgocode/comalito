@@ -2,7 +2,7 @@
 
 Comal is a native iPhone app that owns the user's recipes, plus a small Cloudflare backend for sync and sharing. Evidence for the choices is in [research.md](research.md).
 
-Proposed next, not built: [sharing a household](household.md).
+People who eat together can share a week, a grocery list and a cookbook: [household](household.md).
 
 ## Principles
 
@@ -127,6 +127,8 @@ Every record carries a schema number. An app that is too old to understand a rec
 - The Worker reads all tables in one batch, merges by number, and returns a cursor equal to the last number sent. The phone saves the page and the cursor in one transaction.
 - Replies include a `syncEpoch` kept in Worker configuration. If it changes, after a database restore, phones pull from zero and push anything the server is missing.
 - An app update that raises the schema number also pulls from zero. The current number is 2, for links on recipes. A record is only marked 2 if it has one, so older apps can still edit the rest. Deploy the server before the app.
+
+**A household** has a second stream with its own counter and cursor, for what its people share. The server decides whose list a grocery or a plan goes to, and checks membership in the same batch as every write. See [household](household.md).
 
 **Deletes** win over edits. A deleted recipe can be restored for 30 days, then its content is erased and only the tombstone stays.
 

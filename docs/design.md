@@ -182,14 +182,16 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 
 **Meals, Cooked.** Newest meal large, then all others in three columns of 108, newest first, date under each, by month. No empty days. A plate without a photo carries the dish name. Tap opens the meal.
 
-**Groceries.** Aisles in the order most shops are walked: produce, bakery, meat, dairy, pantry, spices, frozen, drinks, household. The same food for several recipes is one line, added up, with the dishes underneath.
+**Groceries.** Aisles in the order most shops are walked: produce, bakery, meat, dairy, pantry, spices, frozen, drinks, cleaning and paper. The same food for several recipes is one line, added up, with the dishes underneath.
 - The whole row ticks. Ticked things move to "In the basket", struck, with Clear.
 - The field stays open after each thing. "milk, eggs, 2 lb limes" is three things.
-- Hold or swipe a line: Edit, Move to another aisle (remembered for next time), Remove.
+- Hold or swipe a line: Edit, Move to another aisle (remembered for next time), Keep apart when two things were put together, Remove.
 - Share sends the list as text.
 - On a recipe, "Add to groceries" is under the ingredients, for the servings shown. Afterwards it says "On your groceries" and opens the list.
 
-**Who can see this.** Default Only me. The other choice is Anyone. Both lists rewrite with the choice. A recipe saved from a page has no Anyone: it says whose it is and offers Share the page. If there are photos, add "One photo, which you choose".
+**Household.** [household.md](household.md) says what is shared and how each screen behaves. Everyone is a name, never a picture. The household's name is under the titles Groceries and Meals. *Our cookbook* is a filter on Recipes. The flame on Groceries means somebody is shopping right now; a changed amount gets the yellow patch.
+
+**Who can see this.** Default Only me. The other choices are Our cookbook, for people who share a kitchen, and Anyone. All lists rewrite with the choice. A recipe saved from a page has no Anyone: it says whose it is and offers Share the page. If there are photos, add "One photo, which you choose".
 - *Being checked:* only you see it.
 - *Public:* shown on the recipe and in your profile. The public photo is already chosen. The button appears only when something differs, as Publish changes.
 - *Not published:* the reason, what to do, Edit and Publish.
@@ -205,7 +207,7 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 **Settings.** "Who writes your recipes": Comal’s server or This iPhone. Delete account asks first and repeats what goes and what stays.
 
 ## Words
-Talk · Import memo · Type · Save · Start cooking · Add a meal · Make it mine, then "Yours since" · Publish, then "Public" · Only me · Anyone · Changes. This week · Cooked · Plan it · Cooked it · Fill the week · Groceries · Add to groceries · In the basket. Never fork, post, version, AI or transcript. Do not guess anyone's pronouns.
+Talk · Import memo · Type · Save · Start cooking · Add a meal · Make it mine, then "Yours since" · Publish, then "Public" · Only me · Anyone · Changes. This week · Cooked · Plan it · Cooked it · Fill the week · Groceries · Add to groceries · In the basket. Share your kitchen · Our cookbook · Only mine · At the table · Who cooks · Invite · Leave. Never fork, post, version, AI or transcript. Never group, team, member, admin, role or permission. Do not guess anyone's pronouns.
 
 ## Motion
 

@@ -1,6 +1,6 @@
 # Household
 
-**Status: proposed, not built.** For the people you eat with: one week, one grocery list and one cookbook. Drawn screens: [starting](design/household/1-start.jpg), [cookbook](design/household/2-cookbook.jpg), [week and groceries](design/household/3-week-and-groceries.jpg), [who sees what](design/household/4-control.jpg).
+**Status: built, except notifications.** For the people you eat with: one week, one grocery list and one cookbook. The screens as they were drawn first: [starting](design/household/1-start.jpg), [cookbook](design/household/2-cookbook.jpg), [week and groceries](design/household/3-week-and-groceries.jpg), [who sees what](design/household/4-control.jpg).
 
 ## In short
 
@@ -39,13 +39,15 @@ Meals from before joining aren't shown to others. Nobody agreed to that when the
 **Put in our cookbook.** One list of your recipes, all ticked. Untick what is yours alone. A switch, on, does the same for recipes you add later.
 
 **Invite.** A link to send, or a code to scan when the person is in the kitchen.
-- One link lets in one person and works for 7 days. A second person who taps it reads "This invitation was used. Ask Elena for a new one". Unused ones can be cancelled.
+- One link lets in one person and works for 7 days. Used, expired and cancelled ones all read the same: "Each one is for one person, for 7 days. Ask for a new one". Unused ones can be cancelled, and ten can be open at once.
 - Without the app, the link opens a page with the household's name, who invited you, and the App Store.
 - The link says "Elena" and "Casa Marín" and nothing else until you are in.
 
-**Join.** Who is in it, what will be shared, what they call you, Join. Then the same list of recipes. Your groceries and planned meals are added to theirs, which the screen says before you tap. Two dinners on one day both stay.
+**Join.** Who invites you, what will be shared, what they call you, Join. Who else is in it shows afterwards. Then the same list of recipes. Your groceries and planned meals are added to theirs, which the screen says before you tap. Two dinners on one day both stay, unless they are the same dish.
 
-Already in a household: leave that one first. The screen offers it.
+Already in a household: leave that one first. The screen says so and opens it.
+
+**Coming back after leaving** doubles nothing. Groceries and planned meals that are still on the shared list stay out, and copies of recipes that are in our cookbook start unticked, with "Already in our cookbook".
 
 ## Our cookbook
 
@@ -54,9 +56,9 @@ Already in a household: leave that one first. The screen offers it.
 - **Cooked 19 times** counts everyone. It opens all the plates, with a name under each.
 - *Who can see this* becomes **Only me · Our cookbook · Anyone**. A recipe saved from a page can be in our cookbook. It still can't be published.
 - Only the person a recipe belongs to can publish it, delete it or take it out. Then the others are offered a copy for 30 days.
-- "Make it mine" also works at home, for when Beto wants his own way of doing it.
+- "Make it mine" also works at home, for when Beto wants his own way of doing it. The copy says who it is from.
 
-**Two people change it at once.** The phone puts both sets of changes together, line by line. If they touched different lines, nobody is asked anything. If they changed the same line, the one saved first stands, and the second person is asked once: "Keep 6" or "Use 5". Until they answer, nothing is blocked, and their version is in Changes.
+**Two people change it at once.** The phone puts both sets of changes together, line by line. If they touched different lines, nobody is asked anything. If they changed the same line, the one saved first stands, and the second person is asked once: "Keep 6" or "Use 5". Until they answer, nothing is blocked, and their version is in Changes. The same happens when a change arrives while the editor is open.
 
 ## This week
 
@@ -99,32 +101,35 @@ New tables, all additive.
 households         (id, name, table_size, started_by, seq, created_at, closed_at)
 household_members  (household_id, user_id, name, shows_plates, joined_at, left_at, seq)
                    -- UNIQUE (user_id) WHERE left_at IS NULL: one household per person
-household_invites  (id, household_id, invited_by, token_hash, expires_at, used_by, used_at, cancelled_at)
-household_recipes  (household_id, recipe_id, added_by, removed_at, seq)
+household_invites  (id, household_id, invited_by, token_hash, created_at, expires_at, used_by, used_at, cancelled_at)
+household_recipes  (household_id, recipe_id, removed_at, replaced_by, seq)
 household_versions (household_id, version_id, recipe_id, seq)
-household_plates   (meal_id, household_id, user_id, recipe_id, photo_id, crop, title, cooked_on, removed_at, seq)
+household_plates   (meal_id, household_id, user_id, recipe_id, photo_id, crop, title, cooked_at, removed_at, seq)
+household_copies   -- which copy was made of what, filled and emptied while somebody leaves
 ALTER TABLE recipe_versions ADD COLUMN author_id TEXT
+ALTER TABLE recipes ADD COLUMN copied_from TEXT
 ```
 
 - **A second stream.** `households.seq` works exactly like `users.seq`. `GET /v1/household/pull?after=` has its own cursor. A phone first asks which household it is in, so a removed person gets "none" and not an error.
-- **Shared groceries and plans** stay in `entries`, with the household's id as the owner. The existing queries and indexes work unchanged.
+- **Shared groceries and plans** stay in `entries`, with the household's id as the owner. The existing queries and indexes work unchanged. The server decides whose list a change goes to, so an older app's changes land on the shared list too.
 - **A recipe stays its owner's row.** An edit by Beto writes a version into Elena's recipe with `author_id` Beto, and takes a number from both counters. Her other devices, even with an older app, see an ordinary new version.
 - **`household_versions` lists what the household may see.** Putting a recipe in adds only its current version, so earlier changes can't leak.
-- **`household_plates` is a separate table on purpose.** It has no column for stars or notes, so no query can send them by mistake. It is written in the same batch as the meal.
+- **`household_plates` is a separate table on purpose.** It has no column for stars or notes, so no query can send them by mistake. It is written in the same batch as the meal. Only meals cooked since the person joined are in it.
 - **Every write checks membership in its own batch.** The first statement already fails if the account is being deleted. It now also fails if the person isn't in the household. There is no gap between checking and writing.
 - **Photos:** a plate's photo can be read by its owner, or through a row in `household_plates` of a household you are in now.
 - **Invitations:** 256 random bits, stored hashed, used up in the same batch that adds the person. That batch also checks for 10 people, an existing household and blocks. All refusals read the same, so a link can't be used to find out who blocked whom.
 
-**Leaving** takes effect at once: `left_at` ends all access. A queue job then makes the copies in small steps. A copy's id is computed from the recipe, the household and the person, so running it twice makes one copy. `household_recipes` moves to the copy and tells phones which recipe it replaces, so plans and meals still point to the right dish. Deleting an account runs the same job before erasing anything.
+**Leaving** is one batch: access ends and all copies exist, or nothing happened. It was planned as a queue job, but then a phone could see the time between. The recipes of the one who leaves stay as copies that belong to whoever has been there longest, with every version and its author. The one who leaves gets copies of the others' recipes, the week and the groceries. `replaced_by` and `copied_from` tell phones which recipe a copy stands for, so plans and meals still point to the right dish. Deleting an account does the same before erasing anything.
 
 ## Phone
 
-- `StoreV3` adds the household, its people, its plates, and an author on versions. Lightweight migration, like the last one.
+- The store adds the household, its people, its plates, and an author on versions. All of it is optional or new, so SwiftData migrates it by itself.
+- A recipe that leaves the phone is hidden first and erased at the next start, because a screen may still show it. Photos of others' plates are cached, and erased when the plate goes or somebody leaves.
 - `Library` decides whose list something goes to. Screens don't know the difference.
 - **Merging** is new and lives in `ComalitoKit`: base, mine and theirs in, one recipe and a list of questions out. Lines are matched by the ids they already have. It also helps one person with two devices, who gets a notice today.
 - **Groceries have two clocks,** one for the text and one for the tick. Ticking milk can't undo somebody's "2 gallons". The server moves times from the future back to now, so a phone with a wrong clock can't win forever.
 - **While Groceries or This week is open,** the phone asks for changes every 4 seconds if somebody was active in the last two minutes, otherwise every 15. Not when alone, not in the background. An empty answer reads one row.
-- An app too old for households keeps its own list. What it sends for a shared list is refused and shown as "Not synced", with a note to update.
+- An app too old for households doesn't show the shared list. What it adds still arrives there.
 
 ## When it goes wrong
 
@@ -135,7 +140,7 @@ ALTER TABLE recipe_versions ADD COLUMN author_id TEXT
 | Removed while offline | Changes made since are refused by the household and saved as your own copies |
 | Owner deletes a recipe that Beto is editing | Beto is offered the copy, with the edit in it |
 | Everybody offline at home | Everything works. It settles when phones are back |
-| Copies after leaving are slow | Your phone already has every recipe and keeps showing them |
+| The connection drops while leaving | Either everything happened or nothing. Tapping again is safe |
 | The person who started it deletes the account | The household goes on. The person there longest can remove people |
 | Old phone sold without signing out | Signing out all devices ends it, as today |
 
@@ -145,17 +150,6 @@ ALTER TABLE recipe_versions ADD COLUMN author_id TEXT
 - **Hear Mamá tell it,** for everyone at home. It means sending a recording to our server, which Comal promises not to do. Only with a separate yes for each recording.
 - **More than one household,** for example parents and a shared flat. The tables allow it. The screens don't, because "which list?" would then be asked every time.
 - **Durable Objects,** when polling costs more than it saves.
-
-## Build order
-
-Each step ends with something that works on TestFlight.
-
-1. Server: household, invitations, both streams, leaving. Tests for access first: outsider, former member, blocked, deleting.
-2. Start, invite, join, leave. Shared groceries.
-3. The shared week, with who cooks.
-4. Our cookbook: putting recipes in, names on changes, merging.
-5. Everyone's plates.
-6. Notifications, if wanted.
 
 ## Decided against
 
