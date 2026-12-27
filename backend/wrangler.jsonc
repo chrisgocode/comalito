@@ -51,12 +51,11 @@
         "SYNC_EPOCH": "1"
       },
       "ai": { "binding": "AI" },
-      // Set database_id after `bunx wrangler d1 create comalito-sandbox`.
       "d1_databases": [
         {
           "binding": "DB",
           "database_name": "comalito-sandbox",
-          "database_id": "00000000-0000-0000-0000-000000000000"
+          "database_id": "50826993-43f1-4b52-9efd-ccca980b61fe"
         }
       ],
       "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "comalito-sandbox" }],
