@@ -52,7 +52,10 @@ enum DishName {
     /// "Receta de pollo con verduras" becomes "Pollo con verduras". "Receta de la abuela" stays.
     static func tidied(_ title: String) -> String {
         let start = /^(?:receta de (?!(?:la|las|el|los|mi|mis|tu|su)\b)|recipe for (?!(?:the|my)\b))/.ignoresCase()
-        return capitalized(title.trimmed(to: 200).replacing(start, with: ""))
+        let name = title.trimmed(to: 200).replacing(start, with: "")
+        // Captions like to shout. "BLT" is only an abbreviation.
+        let isShouted = name.count > 5 && name.contains(where: \.isLetter) && !name.contains(where: \.isLowercase)
+        return capitalized(isShouted ? name.lowercased() : name)
     }
 
     /// Reads a one-line answer to "what is this dish called?". Nothing if there was no name.

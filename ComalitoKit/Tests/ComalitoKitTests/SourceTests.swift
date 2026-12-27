@@ -190,7 +190,7 @@ import Testing
             2. Fry in oil at 350°F for 1 1/2 hours over medium heat.
             """
         let written = WrittenRecipe(
-            title: "Cheese puffs",
+            title: "CHEESE PUFFS",
             ingredients: [
                 .init(quantity: "6-7 heaping tbsp", name: "cornstarch"), .init(quantity: "4-5 oz", name: "mozzarella"),
                 .init(quantity: "2 cloves", name: "garlic, minced"),
@@ -203,7 +203,10 @@ import Testing
                 .init(text: "Fry in oil at 350°F for 1 1/2 hours over medium heat."),
             ]
         )
-        let content = RecipeWriter.check(written, against: Transcript(written: list)).content
+        let draft = RecipeWriter.check(written, against: Transcript(written: list))
+        let content = draft.content
+        #expect(content.title == "Cheese puffs")
+        #expect(draft.nameCheck == nil)
         #expect(
             content.ingredients.map { "\($0.amount) \($0.name)" } == [
                 "6–7 heaping tbsp cornstarch", "4–5 oz mozzarella", "2 cloves garlic, minced",

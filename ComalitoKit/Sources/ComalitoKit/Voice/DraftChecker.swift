@@ -92,7 +92,13 @@ struct DraftChecker {
     }
 
     func isNameSaid(_ name: String, foods: [Ingredient], mustBeIntroduced: Bool = false) -> Bool {
-        DishName.isSaid(name, in: keys, foods: foods.map(\.name), mustBeIntroduced: mustBeIntroduced)
+        // A heading is a name, without anyone introducing it.
+        let title = Words.stems(in: name)
+        if isWritten, title.count > 1 {
+            let words = Words.stems(in: transcript.text)
+            if words.indices.contains(where: { words[$0...].starts(with: title) }) { return true }
+        }
+        return DishName.isSaid(name, in: keys, foods: foods.map(\.name), mustBeIntroduced: mustBeIntroduced)
     }
 
     private func ingredient(_ item: WrittenRecipe.Ingredient, _ spoken: SpokenIngredients) -> Ingredient? {
