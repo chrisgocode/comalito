@@ -33,7 +33,7 @@ public struct Post: Codable, Hashable, Identifiable, Sendable {
     public var servings: Int?
     /// How many the recipe has.
     public var ingredients: Int?
-    /// Cooked from the reader's own recipe, or from a copy of it.
+    /// Cooked from the reader's own recipe or a copy of it, or a recipe that began as theirs.
     public var isMyRecipe: Bool
     /// Only on the reader's own meals: who sees it now.
     public var state: String?

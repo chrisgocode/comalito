@@ -155,7 +155,7 @@ private struct StartView: View {
                 PointRow(
                     icon: "circle.circle",
                     title: "Everyone’s plates",
-                    text: "When somebody cooks one of them, the photo, the day and their name."
+                    text: "The photo, the day and who cooked. You choose for each meal who sees it."
                 )
                 PointRow(
                     icon: "lock",
@@ -553,7 +553,7 @@ private struct JoinView: View {
             PointRow(
                 icon: "circle.circle",
                 title: "Everyone’s plates",
-                text: "When somebody cooks one of them, the photo, the day and their name."
+                text: "The photo, the day and who cooked. You choose for each meal who sees it."
             )
             PointRow(
                 icon: "lock",

@@ -120,6 +120,7 @@ extension Post {
     /// "cooked this 12 min ago"
     var happened: String {
         switch kind {
+        case .recipe where isMyRecipe: String(localized: "shared a recipe based on yours \(shared.ago)")
         case .recipe: String(localized: "shared a recipe \(shared.ago)")
         case .meal where isMyRecipe: String(localized: "cooked your recipe \(when)")
         case .meal: String(localized: "cooked this \(when)")

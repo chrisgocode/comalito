@@ -38,12 +38,21 @@ struct HomeView: View {
                 isAtTop = new < 6
                 isReading = new >= 6 && new > old
             }
+            .modifier(CalmEdges())
             .talkBar(isSmall: isReading, isAlways: true)
             .background(Color.ground)
             .refreshable { await model.feed?.refresh() }
             .navigationTitle("Home")
-            .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar(removing: .title)
             .toolbar {
+                // The bar's fixed colours would take the wide face from the usual large title.
+                ToolbarItem(placement: .topBarLeading) {
+                    Text("Home").type(.screenTitle).foregroundStyle(Color.ink).fixedSize()
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .sharedBackgroundVisibility(.hidden)
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Add a meal", systemImage: "camera") { isAdding = true }
                     NavigationLink(value: Destination.profile) { Label("You", systemImage: "person") }
@@ -162,6 +171,37 @@ struct HomeView: View {
         ) {
             Button("Try again") { Task { await model.feed?.refresh() } }.buttonStyle(.box).padding(.top, 8)
         }
+    }
+}
+
+/// Photos pass under the bars all the time. The system's haze and the title turn with each one, so both are fixed here.
+private struct CalmEdges: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .scrollEdgeEffectHidden(for: .all)
+            .overlay {
+                GeometryReader { area in
+                    VStack(spacing: 0) {
+                        Color.ground.frame(height: area.safeAreaInsets.top)
+                        Spacer(minLength: 0)
+                        LinearGradient(
+                            stops: [
+                                .init(color: .ground.opacity(0), location: 0),
+                                .init(color: .ground.opacity(0.9), location: 0.5),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: area.safeAreaInsets.bottom)
+                    }
+                    .ignoresSafeArea()
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            .toolbarColorScheme(colorScheme, for: .navigationBar)
     }
 }
 

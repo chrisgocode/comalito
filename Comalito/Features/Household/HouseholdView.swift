@@ -173,7 +173,7 @@ struct HouseholdView: View {
         )
         SwitchRow(
             title: "Show my plates",
-            detail: "The photo, the day and your name, when you cook from our cookbook.",
+            detail: "The photo, the day and what you say about it. You can choose again for each meal.",
             isOn: Binding(
                 get: { me?.showsPlates ?? true },
                 set: { shows in change { try await $0.updateMe(showsPlates: shows) } }

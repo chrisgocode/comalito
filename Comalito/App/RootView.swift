@@ -70,7 +70,20 @@ extension View {
     /// Talk, above the tabs. Belongs to the first screen of each tab, so it leaves with the tab bar.
     /// Small while somebody reads on. `isAlways` is for a screen that isn't itself the way to start.
     func talkBar(isSmall: Bool = false, isAlways: Bool = false) -> some View {
-        safeAreaBar(edge: .bottom) { TalkBar(isSmall: isSmall, isAlways: isAlways) }
+        modifier(WithTalkBar(isSmall: isSmall, isAlways: isAlways))
+    }
+}
+
+private struct WithTalkBar: ViewModifier {
+    var isSmall: Bool
+    var isAlways: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content.safeAreaBar(edge: .bottom) {
+            TalkBar(isSmall: isSmall, isAlways: isAlways, colorScheme: colorScheme)
+        }
     }
 }
 
@@ -78,6 +91,8 @@ extension View {
 private struct TalkBar: View {
     var isSmall: Bool
     var isAlways: Bool
+    /// The screen's. A bar takes on that of the photo passing under it, and Talk would blink between black and white.
+    var colorScheme: ColorScheme
 
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -99,6 +114,7 @@ private struct TalkBar: View {
                     .frame(minWidth: 50, maxWidth: isSmall ? 50 : .infinity)
                 }
                 .buttonStyle(TalkButtonStyle())
+                .environment(\.colorScheme, colorScheme)
                 .accessibilityLabel("Talk")
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .animation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.1), value: isSmall)
