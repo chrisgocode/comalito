@@ -152,7 +152,7 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 **Import memo.** Comal registers as an app that opens audio, so it appears in the share sheet. "Choose a file" opens the document picker. Then straight to Writing.
 
 **Save from anywhere.** Three ways in, one way on: Writing, then Check the recipe.
-- *Share sheet:* "Saved to Comal" with the dish's or site's name, and it closes itself. Comal opens the recipe the next time it is open.
+- *Share sheet:* "Saved to Comal" with the dish's or site's name, and Done. Comal opens the recipe the next time it is open.
 - *From a link:* one field, Paste, and the two steps for sharing, since that is quicker.
 - *From photos or video:* take photos of paper, or choose up to 6. One video at a time.
 - A page that spells out its recipe is copied exactly and is ready in seconds. Everything else is written from the caption, subtitles or words shown.

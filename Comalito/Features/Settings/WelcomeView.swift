@@ -18,7 +18,7 @@ struct WelcomeView: View {
                 Point(
                     icon: "link",
                     title: "Save it from anywhere",
-                    text: "A website, a cooking video, or a photo of a recipe card."
+                    text: "Share it from another app, paste a link, or photograph a recipe card."
                 )
                 Point(
                     icon: "cart",
