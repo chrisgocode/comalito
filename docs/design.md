@@ -157,7 +157,9 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 - *From photos or video:* take photos of paper, or choose up to 6. One video at a time.
 - A page that spells out its recipe is copied exactly and is ready in seconds. Everything else is written from the caption, subtitles or words shown.
 - "Saved from recipetineats.com" stays on the recipe and opens the page. Share sends that page.
-- A caption that says where the recipe is ("on my blog") is followed there, and that recipe is copied. The recipe then links to the blog, with "Found on instagram.com" underneath. Otherwise the page's video is watched: "Watching the video".
+- A caption that says where the recipe is ("on my blog") is followed there, and that recipe is copied. The recipe then links to the blog, with "Found on instagram.com" underneath. So is a "link in bio", through the cook's profile. A recipe in the cook's own comment counts as theirs. Otherwise the page's video is watched: "Watching the video".
+- *Nobody tells the recipe:* "The video doesn’t say how to make it". It shows the very pictures that would be sent and asks once: "Work it out" or "Write it yourself". Settings changes the answer.
+- A recipe worked out from pictures says so above its lines, with a link to the cook's own if it was found, and keeps that in its notes. Its amounts are estimates.
 - No recipe found: the link is kept, with Open the page, Try again and Write it yourself. Every word that was found is shown, never cut short.
 
 **Cook mode.** Screen stays awake. The dial shows only on a step with a duration.
@@ -226,7 +228,7 @@ Talk · Import memo · Type · Save · Start cooking · Add a meal · Make it mi
 - Colour is never the only sign: strike, "Was 4", "added", tick, written time.
 
 ## Promises the copy makes
-The app and server must keep these true: only the words are sent, never the recording, photo or video, only after people agree, and they aren’t kept; reports are not disclosed to the author; every recipe is checked before it is public; deleting the account leaves recipes on the iPhone.
+The app and server must keep these true: only the words are sent, never the recording, photo or whole video, only after people agree, and they aren’t kept; pictures from a video are sent only after a separate yes; reports are not disclosed to the author; every recipe is checked before it is public; deleting the account leaves recipes on the iPhone.
 
 ## Weakest points
 1. Without photos, the list is a column of near-identical enamel plates. Names do the work.
