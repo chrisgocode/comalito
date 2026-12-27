@@ -274,11 +274,7 @@ import SwiftData
     /// Registers a recording that is already at `memoURL(id)`. `name` is what someone called its file.
     public func addMemo(_ id: UUID, duration: TimeInterval, name: String? = nil) throws {
         let memo = MemoRecord(id: id, duration: duration)
-        if let name = name.flatMap(DishName.fromFile) {
-            // The first thing known about the recipe.
-            memo.draft = RecipeDraft(content: RecipeContent())
-            memo.draft?.use(recordingName: name)
-        }
+        memo.draft = .unwritten(recordingName: name.flatMap(DishName.fromFile))
         context.insert(memo)
         try context.save()
     }

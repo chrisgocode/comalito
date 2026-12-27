@@ -6,6 +6,8 @@ public struct Account: Codable, Hashable, Sendable {
     public var userID: UUID
     public var name: String?
     public var handle: String?
+    /// From Apple, until the person chooses a name.
+    public internal(set) var suggestedName: String?
     var refreshToken: String
 
     /// Needed before publishing, so people know whose recipe it is.

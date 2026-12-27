@@ -86,8 +86,16 @@ public actor API {
         _ = try await authorized(makeRequest(method, path, body: body))
     }
 
-    func call<Reply: Decodable>(_ method: String, _ path: String, body: Data) async throws -> Reply {
-        try decode(await authorized(makeRequest(method, path, body: body)))
+    /// `timeout` is how long the server may think before it answers.
+    func call<Reply: Decodable>(
+        _ method: String,
+        _ path: String,
+        body: Data,
+        timeout: TimeInterval = 30
+    ) async throws -> Reply {
+        var request = makeRequest(method, path, body: body)
+        request.timeoutInterval = timeout
+        return try decode(await authorized(request))
     }
 
     func data(_ path: String) async throws -> Data { try await authorized(makeRequest("GET", path)) }

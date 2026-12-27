@@ -244,6 +244,38 @@ func arroz(_ title: String = "Arroz con pollo", garlic: String = "4") -> RecipeC
         #expect(memo.transcript == words)
     }
 
+    @Test func `the server writes first, the phone when it can't, and again when asked`() async throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        try library.addMemo(id, duration: 60, name: "arroz_de_papá")
+        var fromServer = arroz()
+        fromServer.notes = "From the server"
+        let words = Transcript(text: "dos tazas de arroz", language: "es")
+        let memos = MemoPipeline(
+            library: library,
+            models: .init(listen: hear(words), write: write(.init(content: arroz(), nameCheck: .suggested))),
+            retryDelays: [.milliseconds(1)]
+        )
+        var sent: [Transcript] = []
+        memos.server = {
+            {
+                sent.append($0)
+                throw URLError(.networkConnectionLost)
+            }
+        }
+        memos.process(id)
+        var memo = try await settled(id, in: library) { $0.stage == .drafted }
+        #expect(sent == [words, words])
+        #expect(memo.draft?.content.notes == arroz().notes)
+        while !memos.work.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+
+        memos.server = { { _ in RecipeDraft(content: fromServer, nameCheck: .suggested) } }
+        try memos.writeAgain(id)
+        memo = try await settled(id, in: library) { $0.stage == .drafted }
+        #expect(memo.draft?.content.notes == "From the server")
+        #expect(memo.draft?.content.title == "Arroz de papá")
+    }
+
     @Test func `continues by itself once Apple Intelligence is switched on`() async throws {
         let library = try temporaryLibrary()
         let id = UUID()

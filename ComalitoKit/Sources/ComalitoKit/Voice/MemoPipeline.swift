@@ -79,6 +79,12 @@ import Observation
     /// Called when a recording is ready, needs the person, or was paused. Not when nothing changed.
     @ObservationIgnored public var onStop: (UUID) -> Void = { _ in }
 
+    /// Writes a recipe on our server, from the words only.
+    public typealias ServerWriter = (Transcript) async throws -> RecipeDraft
+
+    /// Nothing unless the person is signed in and agreed. It is asked for each recipe, since that can change.
+    @ObservationIgnored var server: () -> ServerWriter? = { nil }
+
     private let library: Library
     private let models: Models
     private let retryDelays: [Duration]
@@ -109,14 +115,16 @@ import Observation
         }
     }
 
-    /// Continues what was cut off, or waited for a switch in Settings. Call when the app comes back.
+    /// Continues what was cut off, or waited for a connection or a switch in Settings. Call when the app comes back.
     public func resumePaused() {
-        let canWrite = models.obstacle() == nil
+        let hasServer = server() != nil
+        let canWrite = hasServer || models.obstacle() == nil
         for memo in library.openMemos() where memo.stage != .drafted {
             switch memo.problem {
             case nil: process(memo.id)
             case .appleIntelligenceOff, .waitingForWriter: if canWrite { process(memo.id) }
-            case .waitingForSpeechModel, .nothingHeard, .cannotWrite, .writingFailed: break
+            case .cannotWrite, .writingFailed: if hasServer { process(memo.id) }
+            case .waitingForSpeechModel, .nothingHeard: break
             }
         }
     }
@@ -125,6 +133,16 @@ import Observation
     public func start(_ id: UUID) {
         set(nil, on: id)
         process(id)
+    }
+
+    /// Writes a checked or unchecked draft once more, from the same words. The old one is gone.
+    public func writeAgain(_ id: UUID) throws {
+        try library.updateMemo(id) {
+            guard $0.stage == .drafted, $0.transcript != nil else { return }
+            $0.draft = .unwritten(recordingName: $0.draft?.recordingName)
+            $0.stage = .transcribed
+        }
+        start(id)
     }
 
     /// Starts or continues one recording. Does nothing if it is already running.
@@ -231,6 +249,7 @@ import Observation
         set(nil, on: id)
         work[id]?.step = .writing
         work[id]?.heard = transcript
+        if let draft = try await writeOnServer(transcript) { return finish(id, with: draft) }
         var last: RecipeDraft?
         for try await draft in models.write(transcript) {
             try Task.checkCancellation()
@@ -239,6 +258,22 @@ import Observation
         }
         try Task.checkCancellation()
         if let last { finish(id, with: last) }
+    }
+
+    /// Nothing if the server isn't allowed or can't do it. Then the phone writes the recipe, which works anywhere.
+    private func writeOnServer(_ transcript: Transcript) async throws -> RecipeDraft? {
+        guard let write = server() else { return nil }
+        for isLastTry in [false, true] {
+            do {
+                return try await write(transcript)
+            } catch {
+                try Task.checkCancellation()
+                // Only a lost connection is worth a second try. Anything else the server has already tried again.
+                guard error is URLError, !isLastTry, let delay = retryDelays.first else { return nil }
+                try await Task.sleep(for: delay)
+            }
+        }
+        return nil
     }
 
     private func finish(_ id: UUID, with draft: RecipeDraft) {
@@ -261,9 +296,7 @@ import Observation
     /// Lets our server write the recipe. Only after the person has seen the words and agreed to send them.
     public func sendWords(of id: UUID, using api: API) async throws {
         guard let transcript = library.memo(id)?.transcript else { return }
-        let words = RecipeWriter.wordsToSend(transcript)
-        let written = try await api.draft(words, language: transcript.language)
-        finish(id, with: RecipeWriter.check(written, against: transcript))
+        finish(id, with: try await api.write(transcript))
         onStop(id)
     }
 

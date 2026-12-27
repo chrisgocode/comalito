@@ -37,6 +37,8 @@ public struct RecipeDraft: Codable, Hashable, Sendable {
     public var isByHand: Bool
     /// Nothing once the name was said, or the cook has looked at it.
     public var nameCheck: NameCheck?
+    /// Our server wrote it. Otherwise it can still be written again there.
+    public internal(set) var isFromServer: Bool?
     /// What someone called the recording before it was imported.
     public internal(set) var recordingName: String?
 
@@ -50,6 +52,14 @@ public struct RecipeDraft: Codable, Hashable, Sendable {
         self.content = content
         self.flags = flags
         self.isByHand = isByHand
+    }
+
+    /// All that is known about a recipe before it is written: what its recording was called.
+    static func unwritten(recordingName: String?) -> RecipeDraft? {
+        guard let recordingName else { return nil }
+        var draft = RecipeDraft(content: RecipeContent())
+        draft.use(recordingName: recordingName)
+        return draft
     }
 
     /// How many lines are worth a look, the name included.

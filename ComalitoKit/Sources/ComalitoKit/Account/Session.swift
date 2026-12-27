@@ -13,6 +13,10 @@ import Observation
         didSet { memos.onStop = onMemoStop }
     }
     public private(set) var api: API
+    /// Whether the person lets our server write recipes from their words. Kept by the app.
+    public var sendsWords = false {
+        didSet { if sendsWords, !oldValue { memos.resumePaused() } }
+    }
 
     /// Libraries that were open before. Screens on their way out may still read from them, which crashes once they are gone.
     @ObservationIgnored private var closed: [Library] = []
@@ -39,6 +43,12 @@ import Observation
         memos = MemoPipeline(library: library, models: models)
         sync = account.map { _ in SyncEngine(library: library, api: api) }
         try library.eraseOldDeletions()
+        memos.server = { [weak self] in self?.serverWriter }
+    }
+
+    private var serverWriter: MemoPipeline.ServerWriter? {
+        guard sendsWords, account != nil, sync?.state != .signedOut else { return nil }
+        return { [api] in try await api.write($0) }
     }
 
     private static func open(_ account: Account?, in root: URL) throws -> Library {
@@ -65,16 +75,15 @@ import Observation
         try await finishSignIn(api.signInForDevelopment(name: name), suggestedName: nil)
     }
 
-    /// Apple gives the name only the first time, so keep it as a suggestion until a profile is saved.
-    public private(set) var suggestedName: String?
-
     private func finishSignIn(_ account: Account, suggestedName: String?) throws {
         let previous = library
         let next = try Self.open(account, in: root)
+        var account = account
+        // Apple gives the name only the first time, and it may be asked for much later, when something is published.
+        account.suggestedName = suggestedName
         // Recipes made before signing in come along. The sign-in screen says so.
         if self.account == nil { try next.absorb(previous) }
         try keychain.save(account)
-        self.suggestedName = suggestedName
         show(next, account: account)
         sync?.schedule()
     }
@@ -106,6 +115,7 @@ import Observation
         self.library = library
         memos = MemoPipeline(library: library, models: models)
         memos.onStop = onMemoStop
+        memos.server = { [weak self] in self?.serverWriter }
         if account == nil {
             sync = nil
             api = API(baseURL: api.baseURL, account: nil)
@@ -119,6 +129,7 @@ import Observation
         guard var account else { return }
         account.name = reply.name
         account.handle = reply.handle
+        account.suggestedName = nil
         try keychain.save(account)
         self.account = account
     }
