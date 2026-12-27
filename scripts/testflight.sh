@@ -1,20 +1,22 @@
 #!/bin/bash
 # Archives a release build that uses the sandbox and uploads it to TestFlight.
 #
-# Signs in with an App Store Connect API key when ASC_ENV_FILE names a file with APPLE_KEY_ID,
-# APPLE_ISSUER_ID and APPLE_PRIVATE_KEY (the .p8 text, plain or base64). Otherwise uses Xcode's account.
+# Signs in with the App Store Connect API key in ~/.appstoreconnect/comal-upload.env (or ASC_ENV_FILE), which
+# holds APPLE_KEY_ID, APPLE_ISSUER_ID and APPLE_PRIVATE_KEY (the .p8 text, plain or base64).
+# Without that file it uses Xcode's account.
 # Pass --upload-only to send the last archive again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 archive=build/TestFlight/Comalito.xcarchive
 auth=()
+key_file=${ASC_ENV_FILE:-$HOME/.appstoreconnect/comal-upload.env}
 
-if [[ -n "${ASC_ENV_FILE:-}" ]]; then
+if [[ -f "$key_file" ]]; then
   secrets=$(mktemp -d)
   trap 'rm -rf "$secrets"' EXIT
   # Writes the key and its IDs where only this user can read them.
-  python3 - "$ASC_ENV_FILE" "$secrets" <<'PY'
+  python3 - "$key_file" "$secrets" <<'PY'
 import base64, os, re, sys
 
 text = open(sys.argv[1]).read()

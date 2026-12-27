@@ -23,7 +23,7 @@ Run the commands from `backend/`. Replace `sandbox` with `production` as needed.
 
 It needs, once:
 
-1. Your Apple account in Xcode, Settings, Accounts. Xcode then registers the bundle ID with Sign in with Apple and Associated Domains, and makes the certificate and profile. To avoid depending on Xcode staying signed in, use an App Store Connect API key instead: `ASC_ENV_FILE=<file> make testflight`. The key needs the Admin role. With a lower one Apple refuses the distribution certificate ("Cloud signing permission error").
+1. Your Apple account in Xcode, Settings, Accounts. Xcode then registers the bundle ID with Sign in with Apple and Associated Domains, and makes the certificate and profile. To avoid depending on Xcode staying signed in, the script uses the App Store Connect API key in `~/.appstoreconnect/comal-upload.env` when that file exists. The top of `scripts/testflight.sh` lists what goes in it. The key needs the Admin role. With a lower one Apple refuses the distribution certificate ("Cloud signing permission error").
 2. An app record in App Store Connect for `com.chrisgo.comalito`. It exists: "Comal", 6852614740. Apple has no API for this step.
 
 Sandbox accounts and public recipes are separate from production and do not move over.
