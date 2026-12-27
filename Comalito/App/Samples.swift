@@ -221,8 +221,24 @@
                     try library.saveRecipe(id, content, reason: "Mamá said more")
                 }
                 try await cook(content, id: id, in: library, photos: photos)
+                // `-week YES` plans a few of them, with something on the list.
+                if UserDefaults.standard.bool(forKey: "week"), let day = week[dish.title],
+                    let recipe = library.recipe(id)
+                {
+                    let plan = try library.plan(recipe: recipe, on: Day().adding(day))
+                    if day == 0 {
+                        try library.addGroceries(library.groceries(for: recipe, planID: plan))
+                        try library.markPlansShopped([plan])
+                    }
+                }
+            }
+            if UserDefaults.standard.bool(forKey: "week") {
+                try library.plan(title: "Leftovers", on: Day().adding(1))
+                try library.addGroceries(Grocery.typed("3 onions, paper towels, milk, coffee"))
             }
         }
+
+        private static let week = ["Arroz con pollo": 0, "Chili con frijoles": 2, "Tacos de papa": 4]
 
         private static func cook(_ dish: RecipeContent, id: UUID, in library: Library, photos: URL?) async throws {
             let (days, photo, note) = meals[dish.title] ?? ([], nil, "")

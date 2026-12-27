@@ -24,6 +24,8 @@ struct VisibilityView: View {
         recipe.livePhotoID.flatMap { live in meals.first { $0.photoID == live }?.id }
     }
 
+    /// It belongs to whoever wrote the page. The server refuses it too.
+    private var page: URL? { recipe.content.link.flatMap(URL.init(string:)) }
     private var photos: [MealRecord] { meals.filter { $0.photoID != nil } }
     private var isShared: Bool { recipe.publication != .onlyMe }
     private var isPublic: Bool { recipe.publication == .isPublic || recipe.publication == .hidden }
@@ -38,8 +40,10 @@ struct VisibilityView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(dish: recipe.title).type(.draftName).padding(.bottom, 14)
                     ChoiceRow(title: "Only me", isChosen: !isForAnyone) { isForAnyone = false }
-                    ChoiceRow(title: "Anyone", detail: "Including people you don’t know", isChosen: isForAnyone) {
-                        isForAnyone = true
+                    if page == nil {
+                        ChoiceRow(title: "Anyone", detail: "Including people you don’t know", isChosen: isForAnyone) {
+                            isForAnyone = true
+                        }
                     }
                     lists.padding(.top, 24)
                     if isForAnyone, !photos.isEmpty { photoPicker }
@@ -131,7 +135,9 @@ struct VisibilityView: View {
     }
 
     private var note: LocalizedStringKey {
-        if isForAnyone {
+        if let page, !isShared {
+            "This recipe is from \(RecipeSource.site(of: page) ?? page.absoluteString), so it can’t be published here. Send people the page instead."
+        } else if isForAnyone {
             "Comal checks the recipe first. You can go back to Only me, but people who already made it theirs keep their copy."
         } else if isShared {
             "Nobody new can open it, and its link stops working. People who already made it theirs keep their copy."
@@ -141,7 +147,9 @@ struct VisibilityView: View {
     }
 
     @ViewBuilder private var action: some View {
-        if isForAnyone, hasChanges {
+        if let page, !isShared {
+            ShareLink(item: page) { Text("Share the page") }.buttonStyle(.primary)
+        } else if isForAnyone, hasChanges {
             Button(action: publish) {
                 if isWorking {
                     ProgressView().tint(Color.onAction)

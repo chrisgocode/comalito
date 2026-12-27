@@ -3,24 +3,33 @@ import SwiftData
 import SwiftUI
 
 struct MealsView: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
     @Query(filter: #Predicate<MealRecord> { $0.deletedAt == nil }, sort: \MealRecord.cookedAt, order: .reverse)
     private var meals: [MealRecord]
+    @State private var today = Day()
     @State private var isAdding = false
+    @State private var planning: Day?
 
     var body: some View {
+        @Bindable var model = model
         NavigationStack {
             ScrollView {
-                if let newest = meals.first {
-                    VStack(alignment: .leading, spacing: 0) {
-                        NavigationLink(value: newest) { NewestMeal(meal: newest) }.buttonStyle(.plain)
-                        MealGrid(meals: Array(meals.dropFirst()))
+                VStack(alignment: .leading, spacing: 0) {
+                    Picker("Show", selection: $model.mealsPage) {
+                        Text("This week").tag(AppModel.MealsPage.week)
+                        Text("Cooked").tag(AppModel.MealsPage.cooked)
                     }
-                    .padding(.horizontal, Space.margin)
-                    .padding(.bottom, 24)
-                } else {
-                    empty
+                    .pickerStyle(.segmented)
+                    .padding(.bottom, 6)
+                    switch model.mealsPage {
+                    case .week: WeekView(today: today) { planning = $0 }
+                    case .cooked: cooked
+                    }
                 }
+                .padding(.horizontal, Space.margin)
+                .padding(.bottom, 24)
             }
             .talkBar()
             .background(Color.ground)
@@ -28,7 +37,10 @@ struct MealsView: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Add a meal", systemImage: "plus") { isAdding = true }
+                    switch model.mealsPage {
+                    case .week: Button("Plan a meal", systemImage: "plus") { planning = today }
+                    case .cooked: Button("Add a meal", systemImage: "plus") { isAdding = true }
+                    }
                 }
             }
             .navigationDestination(for: MealRecord.self) { MealView(meal: $0) }
@@ -36,6 +48,20 @@ struct MealsView: View {
             .navigationDestination(for: Destination.self) { $0.screen }
         }
         .sheet(isPresented: $isAdding) { MealEditor(meal: nil, recipe: nil) }
+        .sheet(item: $planning) { PlanDishSheet(today: today, day: $0) }
+        .onChange(of: scenePhase) { if scenePhase == .active { today = Day() } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            today = Day()
+        }
+    }
+
+    @ViewBuilder private var cooked: some View {
+        if let newest = meals.first {
+            NavigationLink(value: newest) { NewestMeal(meal: newest) }.buttonStyle(.plain).padding(.top, 8)
+            MealGrid(meals: Array(meals.dropFirst()))
+        } else {
+            empty
+        }
     }
 
     private var empty: some View {
@@ -52,7 +78,6 @@ struct MealsView: View {
                 Button("Add a meal") { isAdding = true }.buttonStyle(.primary).padding(.top, 8)
             }
         }
-        .padding(.horizontal, Space.margin)
     }
 }
 

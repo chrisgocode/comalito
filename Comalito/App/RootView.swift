@@ -11,6 +11,7 @@ struct RootView: View {
         TabView(selection: $model.section) {
             Tab("Recipes", systemImage: "book", value: .recipes) { RecipesView() }
             Tab("Meals", systemImage: "calendar", value: .meals) { MealsView() }
+            Tab("Groceries", systemImage: "cart", value: .groceries) { GroceriesView() }
             Tab("Friends", systemImage: "person.2", value: .friends) { FriendsView() }
             Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) { SearchView() }
         }
@@ -66,11 +67,7 @@ private struct TalkBar: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let timer = timers.next {
-                CookingBar(timer: timer)
-            } else if let timer = timers.nextPaused {
-                CookingBar(timer: timer)
-            }
+            RunningTimer()
             if timers.next == nil, !recipes.isEmpty {
                 // On first run the whole comal is the Talk button.
                 Button {
@@ -84,6 +81,13 @@ private struct TalkBar: View {
         .padding(.horizontal, 21)
         .padding(.bottom, 8)
     }
+}
+
+/// The timer that ends first, or a paused one.
+struct RunningTimer: View {
+    @Environment(CookTimers.self) private var timers
+
+    var body: some View { if let timer = timers.next ?? timers.nextPaused { CookingBar(timer: timer) } }
 }
 
 /// Back to the step a timer belongs to.

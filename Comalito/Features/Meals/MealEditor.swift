@@ -28,9 +28,12 @@ struct MealEditor: View {
         var why = ""
     }
 
-    init(meal: MealRecord?, recipe: RecipeRecord?) {
+    /// `title` and `day` come from a planned meal.
+    init(meal: MealRecord?, recipe: RecipeRecord?, title: String = "", day: Day? = nil) {
         self.meal = meal
         var entry = meal.map(Library.MealEntry.init) ?? Library.MealEntry()
+        if !title.isEmpty { entry.title = title }
+        if let day { entry.cookedAt = day.date }
         if let recipe {
             entry.recipeID = recipe.id
             entry.title = recipe.title

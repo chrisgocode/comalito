@@ -9,19 +9,22 @@ struct RecipeView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Query private var meals: [MealRecord]
+    @Query private var groceries: [GroceryRecord]
     @State private var servings: Int?
     @State private var changes: [DatedChange] = []
     @State private var sheet: Sheet?
     @State private var isDeleting = false
 
     enum Sheet: Identifiable {
-        case edit, visibility, meal, check(MemoRecord)
+        case edit, visibility, meal, groceries, plan, check(MemoRecord)
 
         var id: String {
             switch self {
             case .edit: "edit"
             case .visibility: "visibility"
             case .meal: "meal"
+            case .groceries: "groceries"
+            case .plan: "plan"
             case .check: "check"
             }
         }
@@ -36,6 +39,7 @@ struct RecipeView: View {
             order: .reverse,
             animation: .spring(duration: 0.4)
         )
+        _groceries = Query(filter: #Predicate { $0.recipeID == id && $0.deletedAt == nil })
     }
 
     var body: some View {
@@ -49,7 +53,7 @@ struct RecipeView: View {
                     }
                     notices
                 }
-                RecipeBody(content: content, servings: $servings, changes: changes)
+                RecipeBody(content: content, servings: $servings, changes: changes) { groceriesButton }
                     .padding(.top, 10)
                 if !changes.isEmpty { changesSection }
             }
@@ -78,12 +82,26 @@ struct RecipeView: View {
             case .edit: NavigationStack { RecipeEditor(recipe: recipe) }
             case .visibility: VisibilityView(recipe: recipe, meals: meals)
             case .meal: MealEditor(meal: nil, recipe: recipe)
+            case .groceries: AddGroceriesSheet(recipe: recipe, servings: servings)
+            case .plan: PlanDaySheet(recipe: recipe, servings: servings)
             case .check(let memo): NavigationStack { DraftView(memo: memo) }
             }
         }
         .task(id: recipe.versionID) { changes = model.library.changes(in: recipe) }
         .task { try? model.library.markOpened(recipe.id) }
         .onDisappear { model.player.stop() }
+    }
+
+    @ViewBuilder private var groceriesButton: some View {
+        Group {
+            if groceries.contains(where: { !$0.isChecked }) {
+                Button("On your groceries", systemImage: "checkmark") { model.section = .groceries }
+            } else {
+                Button("Add to groceries", systemImage: "cart") { sheet = .groceries }
+            }
+        }
+        .buttonStyle(.secondaryFill)
+        .padding(.top, 12)
     }
 
     // MARK: - Header
@@ -210,11 +228,17 @@ struct RecipeView: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if case .isPublic = recipe.publication {
                 ShareLink(item: PublicRecipe.link(recipe.id, from: model.session.api.baseURL))
+            } else if let page = recipe.content.link.flatMap(URL.init(string:)) {
+                ShareLink(item: page)
             } else {
                 ShareLink(item: recipe.content.plainText(title: recipe.title))
             }
             Menu("More", systemImage: "ellipsis") {
                 Button("Edit", systemImage: "pencil") { sheet = .edit }.disabled(recipe.isReadOnly)
+                Button("Plan it", systemImage: "calendar") { sheet = .plan }
+                if !recipe.content.ingredients.isEmpty {
+                    Button("Add to groceries", systemImage: "cart") { sheet = .groceries }
+                }
                 Button("Add a meal", systemImage: "plus") { sheet = .meal }
                 Button("Who can see this", systemImage: "eye") { sheet = .visibility }
                 Divider()
@@ -286,10 +310,12 @@ private struct RecipeTop: ViewModifier {
 }
 
 /// Servings, ingredients, steps and notes. Shared by your recipes and other people's.
-struct RecipeBody: View {
+struct RecipeBody<Shopping: View>: View {
     var content: RecipeContent
     @Binding var servings: Int?
     var changes: [DatedChange] = []
+    /// Below the ingredients.
+    @ViewBuilder var shopping: Shopping
 
     var body: some View {
         let factor = Double(servings ?? content.servings ?? 1) / Double(content.servings ?? 1)
@@ -309,6 +335,7 @@ struct RecipeBody: View {
                     hasColumn: content.ingredients.contains { !$0.amount.isEmpty }
                 )
             }
+            if !content.ingredients.isEmpty { shopping }
             if !content.steps.isEmpty {
                 SectionTitle("Steps").padding(.top, 24).padding(.bottom, 10)
                 VStack(alignment: .leading, spacing: 16) {

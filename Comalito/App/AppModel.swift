@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 
 /// What the whole app shares: the session, what is on top, and what to do after signing in.
 @Observable final class AppModel {
-    enum Section: Hashable { case recipes, meals, friends, search }
+    enum Section: Hashable { case recipes, meals, groceries, friends, search }
+    enum MealsPage: String { case week, cooked }
 
     /// The recording flow, new or continued.
     enum Talk: Identifiable {
@@ -55,6 +56,9 @@ import UniformTypeIdentifiers
 
     var section = Section.recipes
     var recipePath = NavigationPath()
+    var mealsPage = UserDefaults.standard.string(forKey: "mealsPage").flatMap(MealsPage.init) ?? .week {
+        didSet { UserDefaults.standard.set(mealsPage.rawValue, forKey: "mealsPage") }
+    }
     var talk: Talk?
     /// The recording open in the recording flow.
     var openMemo: UUID? {
