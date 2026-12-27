@@ -67,7 +67,7 @@ extension Library {
         guard let original = recipe(id), !original.isMine else { return nil }
         let copy = UUID()
         // Only theirs: whoever made it decides about the cookbook.
-        try saveRecipe(copy, original.content, goesHome: false)
+        try saveRecipe(copy, credited(original), goesHome: false)
         guard !original.isAtHome, let record = recipe(copy) else { return copy }
         replace(id, with: record)
         try commit()
@@ -75,12 +75,33 @@ extension Library {
         return copy
     }
 
+    /// Which of these somebody else's recipe at home is the same as, word for word. Who it is from doesn't count,
+    /// because a copy may say more about that than what it was made from.
+    public func alreadyAtHome(_ recipes: [RecipeRecord]) -> Set<UUID> {
+        func words(_ recipe: RecipeRecord) -> RecipeContent {
+            var content = recipe.content
+            content.from = nil
+            return content
+        }
+        let theirs = fetch(FetchDescriptor<RecipeRecord>(predicate: #Predicate { $0.isAtHome && $0.ownerID != nil }))
+        guard !theirs.isEmpty else { return [] }
+        let shared = Set(theirs.filter { $0.deletedAt == nil }.map(words))
+        return Set(recipes.filter { !$0.isAtHome && shared.contains(words($0)) }.map(\.id))
+    }
+
+    /// Says whose it was, unless it already says who it is from.
+    private func credited(_ original: RecipeRecord) -> RecipeContent {
+        var content = original.content
+        content.from = content.from ?? name(of: original.ownerID)
+        return content
+    }
+
     /// Before an account is deleted, or its library emptied: the others' recipes stay on this phone as copies.
     func keepCopiesOfOthers() throws {
         for original in fetch(FetchDescriptor<RecipeRecord>(predicate: #Predicate { $0.ownerID != nil }))
         where original.deletedAt == nil {
             let copy = UUID()
-            try saveRecipe(copy, original.content, goesHome: false)
+            try saveRecipe(copy, credited(original), goesHome: false)
             if let record = recipe(copy) { replace(original.id, with: record) }
         }
         for plate in fetch(FetchDescriptor<PlateRecord>()) { erase(plate) }

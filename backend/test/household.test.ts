@@ -377,11 +377,35 @@ describe('leaving', () => {
     expect(await elena.startHousehold()).not.toBe(household)
   })
 
-  it('takes a person who comes back in again', async () => {
+  it('takes a person who comes back in again, without doubling the list', async () => {
     const { elena, beto } = await kitchen()
+    const cooked = savePlan('2026-12-29')
+    await elena.push(saveGrocery(), saveGrocery({ amount: '2 cloves' }), savePlan())
+    await beto.push({ ...cooked, content: { ...cooked.content, cookedBy: beto.userId } })
     await beto.leave()
+    // Changed since, so it is no longer the same thing.
+    const copies = of((await beto.pull()).items, 'entry')
+    expect(copies.map((item) => item.content)).toContainEqual(
+      expect.objectContaining({ day: '2026-12-29', cookedBy: beto.userId }),
+    )
+    const changed = copies.find(
+      (item) => (item.content as { amount?: string }).amount === '2 cloves',
+    )
+    if (!changed) throw new Error('The list wasn’t copied')
+    await beto.push(saveGrocery({ entryId: changed.id, amount: '3 cloves', updatedAt: Date.now() }))
+
     expect((await beto.join((await elena.invite()).token, 'Beto')).status).toBe(200)
-    expect(of((await beto.home()).items, 'person')).toHaveLength(3)
+    const { items } = await beto.home()
+    expect(of(items, 'person')).toHaveLength(3)
+    const shown = of(items, 'entry').filter((item) => !item.deletedAt)
+    const words = shown.map((item) => {
+      const content = item.content as { amount?: string; title?: string }
+      return content.amount ?? content.title
+    })
+    expect(words.sort()).toEqual(['2 cloves', '3 cloves', '4 cloves', 'Leftovers', 'Leftovers'])
+    // His phone takes his own ones away.
+    const own = of((await beto.pull()).items, 'entry')
+    expect(own.map((item) => typeof item.deletedAt)).toEqual(['number', 'number', 'number'])
   })
 
   it('keeps the cookbook when an account is deleted, and forgets the name', async () => {

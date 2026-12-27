@@ -169,12 +169,14 @@ private struct StartView: View {
             NameRow(title: "They call you", hint: "Your name", text: $you, focus: $focus, place: 1)
                 .textContentType(.givenName)
         } action: {
-            WorkButton(title: "Start", isWorking: isWorking, action: start).disabled(you.isBlank)
+            WorkButton(title: "Start", isWorking: isWorking, action: start)
         }
         .onAppear { if you.isEmpty { you = model.firstName } }
     }
 
     private func start() {
+        // The one thing that is missing.
+        guard !you.isBlank else { return focus = 1 }
         isWorking = true
         Task {
             defer { isWorking = false }
@@ -226,6 +228,8 @@ private struct ChooseRecipesView: View {
     @Query(filter: #Predicate<MealRecord> { $0.deletedAt == nil }, sort: \MealRecord.cookedAt, order: .reverse)
     private var meals: [MealRecord]
     @State private var chosen: Set<UUID> = []
+    /// The same as one that somebody else put in, which is what coming back after leaving looks like.
+    @State private var twice: Set<UUID> = []
     @State private var takesNew = true
     @State private var isReady = false
 
@@ -259,7 +263,8 @@ private struct ChooseRecipesView: View {
         .onAppear {
             guard !isReady else { return }
             isReady = true
-            chosen = Set(recipes.filter { isFirstTime || $0.isAtHome }.map(\.id))
+            twice = model.library.alreadyAtHome(recipes)
+            chosen = Set(recipes.filter { isFirstTime ? !twice.contains($0.id) : $0.isAtHome }.map(\.id))
             takesNew = isFirstTime || model.library.household?.takesNewRecipes == true
         }
     }
@@ -287,6 +292,7 @@ private struct ChooseRecipesView: View {
             }
             .foregroundStyle(Color.ink)
             .multilineTextAlignment(.leading)
+            .padding(.vertical, 8)
             .frame(minHeight: 72)
             .contentShape(.rect)
         }
@@ -296,6 +302,7 @@ private struct ChooseRecipesView: View {
     }
 
     private func detail(_ recipe: RecipeRecord, _ count: Int) -> String {
+        if twice.contains(recipe.id) { return String(localized: "Already in our cookbook") }
         if let from = recipe.from { return String(localized: "from \(from)") }
         return count == 0 ? String(localized: "Not cooked yet") : String(localized: "Cooked \(count.times)")
     }
@@ -516,7 +523,7 @@ private struct JoinView: View {
                 Button("Open \(home.name)") { model.showHousehold() }.buttonStyle(.primary)
             } else if invitation != nil {
                 if model.isSignedIn {
-                    WorkButton(title: "Join", isWorking: isWorking, action: join).disabled(you.isBlank)
+                    WorkButton(title: "Join", isWorking: isWorking, action: join)
                 } else {
                     Button("Sign in to join") { model.signedIn(for: .kitchen) {} }.buttonStyle(.primary)
                 }
@@ -569,9 +576,9 @@ private struct JoinView: View {
             ? String(localized: "1 planned meal") : String(localized: "\(plans.count) planned meals")
         return switch (things, plans.count) {
         case (0, 0): "From then on, everyone plans, adds and ticks on the same ones."
-        case (_, 0): "You have \(toBuy). It is added to theirs, nothing is replaced."
-        case (0, _): "You have \(meals). It is added to theirs, nothing is replaced."
-        default: "You have \(toBuy) and \(meals). They are added, nothing is replaced."
+        case (_, 0): "You have \(toBuy). All of it is added to theirs, nothing is replaced."
+        case (0, _): "You have \(meals). All of it is added to theirs, nothing is replaced."
+        default: "You have \(toBuy) and \(meals). All of it is added to theirs, nothing is replaced."
         }
     }
 
@@ -588,6 +595,7 @@ private struct JoinView: View {
     }
 
     private func join() {
+        guard !you.isBlank else { return focus = 0 }
         isWorking = true
         Task {
             defer { isWorking = false }

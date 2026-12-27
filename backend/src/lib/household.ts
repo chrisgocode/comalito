@@ -64,8 +64,43 @@ export function guard(db: D1Database, condition: string, ...values: (string | nu
 }
 export const guardFailed = (error: unknown) => constraintFailed(error, 'applied_changes.user_id')
 
-/** A person's own list becomes part of the household's. */
+/**
+ * What makes two groceries, or two planned meals, the same one. A copy made on leaving keeps all of it, except who
+ * cooked a meal, unless it was the person who leaves.
+ */
+const SAME_GROCERY = ['name', 'amount', 'checked', 'addedAt'].map((key) => `content ->> '$.${key}'`)
+const SAME_PLAN = [`content ->> '$.day'`, `content ->> '$.title'`]
+const COOKED_BY = `COALESCE(content ->> '$.cookedBy', '')`
+
+/**
+ * A person's own list becomes part of the household's. What is there already stays out, so somebody who left and
+ * comes back doesn't double it.
+ */
 export const moveEntriesIn = (db: D1Database, userId: string, household: string) => [
+  db
+    .prepare(
+      `UPDATE entries
+       SET deleted_at = ?3, seq = (SELECT seq FROM users WHERE id = ?1) + twice.position
+       FROM (SELECT id AS twice_id, row_number() OVER (ORDER BY seq) AS position FROM entries
+             WHERE user_id = ?1 AND deleted_at IS NULL AND CASE type
+               WHEN 'grocery' THEN (${SAME_GROCERY.join(', ')}) IN
+                 (SELECT ${SAME_GROCERY.join(', ')} FROM entries
+                  WHERE user_id = ?2 AND type = 'grocery' AND deleted_at IS NULL)
+               ELSE (${SAME_PLAN.join(', ')}, ${COOKED_BY}) IN
+                 (SELECT ${SAME_PLAN.join(', ')}, ${COOKED_BY} FROM entries
+                  WHERE user_id = ?2 AND type = 'plan' AND deleted_at IS NULL
+                  UNION ALL SELECT ${SAME_PLAN.join(', ')}, '' FROM entries
+                  WHERE user_id = ?2 AND type = 'plan' AND deleted_at IS NULL)
+             END) AS twice
+       WHERE id = twice.twice_id`,
+    )
+    .bind(userId, household, Date.now()),
+  db
+    .prepare(
+      `UPDATE users SET seq = MAX(seq, (SELECT COALESCE(MAX(seq), 0) FROM entries WHERE user_id = ?1))
+       WHERE id = ?1`,
+    )
+    .bind(userId),
   db
     .prepare(
       `UPDATE entries
@@ -274,7 +309,8 @@ export function leave(
              SELECT ${NEW_ID}, ?1, type, schema,
                     json_remove(json_set(content, '$.recipeId',
                       COALESCE(${copyOf(`content ->> '$.recipeId'`, '= ?1')}, content ->> '$.recipeId')),
-                      '$.addedBy', '$.changedBy', '$.checkedBy', '$.cookId', '$.cookedBy'),
+                      '$.addedBy', '$.changedBy', '$.checkedBy', '$.cookId',
+                      CASE content ->> '$.cookedBy' WHEN ?1 THEN '$.addedBy' ELSE '$.cookedBy' END),
                     updated_at, (SELECT seq FROM users WHERE id = ?1) + row_number() OVER (ORDER BY seq)
              FROM entries WHERE user_id = ?2 AND deleted_at IS NULL`,
             person,

@@ -187,6 +187,11 @@ struct ServerTests {
         #expect(!his.isMine && his.isAtHome && his.isNewAtHome)
         #expect(beto.library.changes(in: his).isEmpty)
 
+        // A copy of his own says whose it was, and stays out of the cookbook.
+        let copy = try #require(try beto.library.keepCopy(of: id).flatMap(beto.library.recipe))
+        #expect(copy.isMine && !copy.isAtHome && copy.from == "Elena")
+        try beto.library.deleteRecipe(copy.id)
+
         // Both change it at the same time, in different places.
         try beto.library.saveRecipe(id, arroz(garlic: "5"), reason: "Mamá said more")
         try elena.library.saveRecipe(id, arroz("Arroz de Elena", garlic: "4"))
@@ -216,8 +221,8 @@ struct ServerTests {
         await beto.sync.sync()
         #expect(beto.sync.removedFrom == "Casa Marín")
         #expect(beto.library.household == nil)
-        #expect(beto.library.recipe(id) == nil)
-        let kept = beto.library.fetch(FetchDescriptor<RecipeRecord>())
+        #expect(beto.library.recipe(id)?.deletedAt != nil)
+        let kept = beto.library.fetch(FetchDescriptor<RecipeRecord>(predicate: #Predicate { $0.deletedAt == nil }))
         #expect(kept.map(\.content.title) == ["Arroz de Beto"])
         #expect(kept.allSatisfy { $0.isMine && !$0.isAtHome })
         #expect(beto.library.meal(meal)?.recipeID == kept.first?.id)
@@ -227,5 +232,15 @@ struct ServerTests {
         await elena.sync.sync()
         #expect(elena.library.fetch(FetchDescriptor<PlateRecord>()).isEmpty)
         #expect(elena.library.recipe(id)?.content == arroz("Arroz de Elena", garlic: "5"))
+
+        // He comes back. The list isn't doubled, and a copy of what is in the cookbook is recognised.
+        let same = UUID()
+        try beto.library.saveRecipe(same, arroz("Arroz de Elena", garlic: "5"))
+        let token = try #require(try await elena.api.invite().token)
+        try await beto.sync.join(token, you: "Beto")
+        await elena.sync.sync()
+        #expect(groceries(beto).count == 1 && groceries(elena).count == 1)
+        let own = kept + [try #require(beto.library.recipe(same))]
+        #expect(beto.library.alreadyAtHome(own) == [same])
     }
 }
