@@ -18,7 +18,7 @@ const draft = z.object({
 
 const SAID = 'a speech-to-text transcript of someone explaining a recipe'
 const WRITTEN =
-  'text about a recipe, copied from a web page, a photo of a recipe card, or a video: its caption, its subtitles, or the words it shows. Hashtags, advertising and requests to follow or subscribe are not part of the recipe.'
+  'text about a recipe, copied from a web page, a photo of a recipe card, or a video: its caption, its subtitles, or the words it shows. Hashtags, advertising, song lyrics and requests to follow or subscribe are not part of the recipe.'
 
 const instructions = (language: string, isWritten: boolean) => `\
 The user gives ${isWritten ? WRITTEN : `${SAID}.`} Write it down as a clear recipe.
