@@ -41,6 +41,10 @@ public struct RecipeDraft: Codable, Hashable, Sendable {
     public internal(set) var isFromServer: Bool?
     /// What someone called the recording before it was imported.
     public internal(set) var recordingName: String?
+    /// Nothing for a recording.
+    public internal(set) var source: RecipeSource?
+    /// Copied from a page that describes its recipe exactly, so nothing had to be written.
+    public internal(set) var isAsPublished: Bool?
 
     public init(
         content: RecipeContent,
@@ -55,9 +59,10 @@ public struct RecipeDraft: Codable, Hashable, Sendable {
     }
 
     /// All that is known about a recipe before it is written: what its recording was called.
-    static func unwritten(recordingName: String?) -> RecipeDraft? {
-        guard let recordingName else { return nil }
-        var draft = RecipeDraft(content: RecipeContent())
+    static func unwritten(recordingName: String?, source: RecipeSource? = nil) -> RecipeDraft? {
+        guard recordingName != nil || source != nil else { return nil }
+        var draft = RecipeDraft(content: RecipeContent(link: source?.url?.absoluteString))
+        draft.source = source
         draft.use(recordingName: recordingName)
         return draft
     }

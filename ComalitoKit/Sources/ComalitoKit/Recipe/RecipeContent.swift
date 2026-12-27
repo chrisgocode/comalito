@@ -10,6 +10,8 @@ public struct RecipeContent: Codable, Hashable, Sendable {
     public var steps: [Step]
     public var notes: String
     public var rim: Rim
+    /// The page it was saved from, for credit and to open it again.
+    public var link: String?
 
     public init(
         title: String = "",
@@ -18,8 +20,10 @@ public struct RecipeContent: Codable, Hashable, Sendable {
         ingredients: [Ingredient] = [],
         steps: [Step] = [],
         notes: String = "",
-        rim: Rim = .steel
+        rim: Rim = .steel,
+        link: String? = nil
     ) {
+        self.link = link
         self.title = title
         self.from = from
         self.servings = servings
@@ -44,6 +48,7 @@ public struct RecipeContent: Codable, Hashable, Sendable {
             return text.isEmpty ? nil : Step(id: item.id, text: text, minutes: item.minutes)
         }
         tidy.notes = notes.trimmed(to: 10_000)
+        tidy.link = link.flatMap { $0.count > 2000 || URL(string: $0)?.host() == nil ? nil : $0 }
         return tidy
     }
 }

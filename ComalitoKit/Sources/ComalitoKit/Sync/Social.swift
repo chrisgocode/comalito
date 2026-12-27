@@ -180,13 +180,17 @@ extension API {
 
     /// Sends only the words, never the recording, after the person has agreed.
     func write(_ transcript: Transcript) async throws -> RecipeDraft {
-        let written = try await draft(RecipeWriter.wordsToSend(transcript), language: transcript.language)
+        let written = try await draft(
+            RecipeWriter.wordsToSend(transcript),
+            language: transcript.language,
+            isWritten: transcript.isWritten == true
+        )
         var draft = RecipeWriter.check(written, against: transcript)
         draft.isFromServer = true
         return draft
     }
 
-    private func draft(_ words: String, language: String) async throws -> WrittenRecipe {
+    private func draft(_ words: String, language: String, isWritten: Bool) async throws -> WrittenRecipe {
         struct Reply: Decodable {
             struct Ingredient: Decodable {
                 var amount: String?
@@ -204,7 +208,12 @@ extension API {
             var ingredients: [Ingredient]
             var steps: [Step]
         }
-        let body = JSON.encode(["transcript": words, "language": language])
+        struct Body: Encodable {
+            var transcript: String
+            var language: String
+            var written: Bool
+        }
+        let body = JSON.encode(Body(transcript: words, language: language, written: isWritten))
         let reply: Reply = try await call("POST", "/v1/draft", body: body, timeout: 180)
         return WrittenRecipe(
             title: reply.title,

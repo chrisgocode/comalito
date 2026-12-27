@@ -30,6 +30,7 @@ enum SelfCorrections {
     private static let joiners: Set<String> = ["and", "y", "e", "then", "but", "pero", "luego", "of", "de", "or", "o"]
 
     static func resolve(_ transcript: Transcript) -> Result {
+        if transcript.isWritten == true { return Result(text: transcript.text, corrections: []) }
         let words = transcript.words.map { spellOutUnits($0.text) }
         let keys = words.map { Words.key($0) }
         var output: [String] = []

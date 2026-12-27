@@ -12,6 +12,9 @@ import Observation
         var write: @Sendable (Transcript) -> AsyncThrowingStream<RecipeDraft, any Error>
         /// What keeps the writing model from working right now.
         var obstacle: @Sendable () -> RecipeWriter.Failure?
+        var open: @Sendable (URL) async throws -> RecipePage
+        /// The text in photos.
+        var read: @Sendable ([URL]) async throws -> String
 
         public init(
             prepare: @escaping @Sendable () async -> Void = {},
@@ -19,6 +22,8 @@ import Observation
             write: @escaping @Sendable (Transcript) -> AsyncThrowingStream<RecipeDraft, any Error>,
             obstacle: @escaping @Sendable () -> RecipeWriter.Failure? = { nil }
         ) {
+            open = { try await PageLoader.read($0) }
+            read = { try await SeenText.read(photos: $0) }
             self.prepare = prepare
             self.listen = listen
             self.write = write
@@ -44,6 +49,8 @@ import Observation
             /// The languages are coming in, 0 to 1. Only the first time.
             case downloading(Double)
             case listening
+            /// A page or a photo.
+            case reading
             case writing
         }
 
@@ -65,6 +72,7 @@ import Observation
             switch step {
             case .starting: 0
             case .downloading(let part): 0.1 * part
+            case .reading: 0.1
             case .listening: 0.1 + (length > 0 ? 0.2 * heardUpTo / length : 0)
             case .writing: 0.3 + 0.67 * min(1, Double(lines) / Double(max(8, (heard?.words.count ?? 0) / 10)))
             }
@@ -110,7 +118,8 @@ import Observation
     /// Continues everything that isn't finished, also what this phone couldn't do before. Call at launch.
     public func resume() {
         Task { [prepare = models.prepare] in await prepare() }
-        for memo in library.openMemos() where memo.stage != .drafted && memo.problem != .nothingHeard {
+        for memo in library.openMemos()
+        where memo.stage != .drafted && memo.problem != .nothingHeard && memo.problem != .cannotOpen {
             process(memo.id)
         }
     }
@@ -124,7 +133,7 @@ import Observation
             case nil: process(memo.id)
             case .appleIntelligenceOff, .waitingForWriter: if canWrite { process(memo.id) }
             case .cannotWrite, .writingFailed: if hasServer { process(memo.id) }
-            case .waitingForSpeechModel, .nothingHeard: break
+            case .waitingForSpeechModel, .nothingHeard, .cannotOpen: break
             }
         }
     }
@@ -139,7 +148,7 @@ import Observation
     public func writeAgain(_ id: UUID) throws {
         try library.updateMemo(id) {
             guard $0.stage == .drafted, $0.transcript != nil else { return }
-            $0.draft = .unwritten(recordingName: $0.draft?.recordingName)
+            $0.draft = .unwritten(recordingName: $0.draft?.recordingName, source: $0.draft?.source)
             $0.stage = .transcribed
         }
         start(id)
@@ -201,11 +210,19 @@ import Observation
     /// Goes as far as it can. False if it is worth trying again.
     private func advance(_ id: UUID) async -> Bool {
         do {
-            if library.memo(id)?.stage == .recorded { try await listen(to: id) }
+            if library.memo(id)?.stage == .recorded {
+                switch library.memo(id)?.draft?.source?.kind {
+                case .link, .photo, .words: try await read(id)
+                case .video, nil: try await listen(to: id)
+                }
+            }
             if library.memo(id)?.stage == .transcribed { try await write(id) }
             return true
         } catch  where Task.isCancelled {
             return false
+        } catch PageLoader.Failure.unreadable {
+            set(.cannotOpen, on: id)
+            return true
         } catch Transcriber.Failure.unavailable {
             set(.waitingForSpeechModel, on: id)
             return true
@@ -232,7 +249,13 @@ import Observation
             case .heard(let transcript):
                 work[id]?.step = .listening
                 work[id]?.heard = transcript
-            case .done(let transcript):
+            case .done(let spoken):
+                var transcript = spoken
+                // A cooking video often shows what it doesn't say.
+                if let seen = library.memo(id)?.draft?.source?.seen {
+                    let shown = Transcript(written: seen)
+                    if spoken.words.isEmpty { transcript = shown } else { transcript.words += shown.words }
+                }
                 work[id]?.heard = transcript
                 try library.updateMemo(id) {
                     $0.transcript = transcript
@@ -242,6 +265,39 @@ import Observation
             }
         }
         try Task.checkCancellation()
+    }
+
+    /// Reads a page, photos or shared text. A page that describes its recipe exactly is finished right here.
+    private func read(_ id: UUID) async throws {
+        guard let source = library.memo(id)?.draft?.source else { return }
+        set(nil, on: id)
+        work[id]?.step = .reading
+        var words = source.seen ?? ""
+        switch source.kind {
+        case .link:
+            guard let url = source.url else { return set(.cannotOpen, on: id) }
+            var page = source.page
+            if page.map({ $0.recipe(from: url) == nil && $0.words.count < 80 }) ?? true {
+                page = try await models.open(url)
+            }
+            guard let page else { return set(.cannotOpen, on: id) }
+            if let content = page.recipe(from: url) {
+                var draft = RecipeDraft(content: content)
+                draft.isAsPublished = true
+                return finish(id, with: draft)
+            }
+            words = [words, page.words].filter { !$0.isEmpty }.joined(separator: "\n")
+        case .photo:
+            words = try await models.read(library.photoURLs(ofMemo: id))
+        case .words, .video: break
+        }
+        try Task.checkCancellation()
+        let transcript = Transcript(written: String(words.prefix(12_000)))
+        try library.updateMemo(id) {
+            $0.transcript = transcript
+            // A handful of words is a joke or a greeting, not a recipe.
+            if transcript.words.count < 12 { $0.problem = .nothingHeard } else { $0.stage = .transcribed }
+        }
     }
 
     private func write(_ id: UUID) async throws {
@@ -281,6 +337,8 @@ import Observation
         try? library.updateMemo(id) {
             var draft = draft
             draft.use(recordingName: $0.draft?.recordingName)
+            draft.source = $0.draft?.source
+            draft.content.link = draft.source?.url?.absoluteString
             $0.draft = draft
             $0.problem = draft.isEmpty ? .nothingHeard : nil
             if !draft.isEmpty { $0.stage = .drafted }
@@ -305,6 +363,8 @@ import Observation
         try library.updateMemo(id) {
             var draft = RecipeDraft(content: RecipeContent(), isByHand: true)
             draft.use(recordingName: $0.draft?.recordingName)
+            draft.source = $0.draft?.source
+            draft.content.link = draft.source?.url?.absoluteString
             $0.draft = draft
             $0.problem = nil
             $0.stage = .drafted

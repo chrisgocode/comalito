@@ -16,6 +16,8 @@ public struct Transcript: Codable, Hashable, Sendable {
     public var words: [Word]
     /// The language that was spoken, such as "en" or "es".
     public var language: String
+    /// Read, not heard. Then there is no recording to play, and nobody corrected themselves.
+    public internal(set) var isWritten: Bool?
 
     public init(words: [Word], language: String) {
         self.words = words

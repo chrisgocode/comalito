@@ -1,4 +1,5 @@
 import AVFAudio
+import AVFoundation
 import Foundation
 
 /// Reads and writes the recordings.
@@ -20,6 +21,18 @@ public enum AudioFiles {
             AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
         ]
         return try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+    }
+
+    /// A video's sound as a temporary file. Nothing if it has none.
+    @concurrent static func sound(of video: URL) async throws -> URL? {
+        let asset = AVURLAsset(url: video)
+        guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else { return nil }
+        guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            throw Failure.unreadable
+        }
+        let target = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).m4a")
+        try await export.export(to: target, as: .m4a)
+        return target
     }
 
     /// Writes any audio file as a small mono `.m4a` and returns its length. Used for recordings and imported memos.
@@ -67,6 +80,22 @@ extension Library {
     public func addMemo(_ id: UUID, from source: URL, name: String? = nil) async throws {
         let duration = try await AudioFiles.compress(source, to: memoURL(id))
         try addMemo(id, duration: duration, name: name)
+    }
+
+    /// Keeps a video's sound and the text it shows. The video itself isn't kept.
+    public func addVideo(_ id: UUID, from source: URL, page: URL? = nil) async throws {
+        let seen = try await SeenText.read(video: source)
+        let sound = try await AudioFiles.sound(of: source)
+        defer { if let sound { try? FileManager.default.removeItem(at: sound) } }
+        let recipe = RecipeSource(kind: .video, url: page, seen: seen.nonEmpty)
+        if let sound {
+            let duration = try await AudioFiles.compress(sound, to: memoURL(id))
+            try addMemo(id, duration: duration, source: recipe)
+        } else {
+            guard !seen.isEmpty else { throw AudioFiles.Failure.unreadable }
+            // Nothing to listen to, only to read.
+            try addMemo(id, from: RecipeSource(kind: .words, url: page, seen: seen))
+        }
     }
 
     /// Finds recordings that were cut off by a crash or a flat battery, and keeps them.

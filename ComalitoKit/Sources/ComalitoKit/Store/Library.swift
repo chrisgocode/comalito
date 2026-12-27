@@ -271,10 +271,38 @@ import SwiftData
 
     public func memoURL(_ id: UUID) -> URL { folder.appending(path: "memos/\(id.uuidString.lowercased()).m4a") }
 
+    /// The photos a recipe is read from, in order.
+    public func photoURLs(ofMemo id: UUID) -> [URL] {
+        (0..<Self.photosPerMemo).map { memoPhotoURL(id, $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    public static let photosPerMemo = 6
+
+    private func memoPhotoURL(_ id: UUID, _ index: Int) -> URL {
+        folder.appending(path: "memos/\(id.uuidString.lowercased())-\(index).jpg")
+    }
+
+    /// Starts a recipe from a page, from photos or from words. `photos` are JPEG or HEIC files.
+    public func addMemo(_ id: UUID, from source: RecipeSource, photos: [Data] = []) throws {
+        for (index, photo) in photos.prefix(Self.photosPerMemo).enumerated() {
+            try photo.write(to: memoPhotoURL(id, index), options: .atomic)
+        }
+        let memo = MemoRecord(id: id, duration: 0)
+        memo.draft = .unwritten(recordingName: nil, source: source)
+        context.insert(memo)
+        try context.save()
+    }
+
     /// Registers a recording that is already at `memoURL(id)`. `name` is what someone called its file.
-    public func addMemo(_ id: UUID, duration: TimeInterval, name: String? = nil) throws {
+    public func addMemo(
+        _ id: UUID,
+        duration: TimeInterval,
+        name: String? = nil,
+        source: RecipeSource? = nil
+    ) throws {
         let memo = MemoRecord(id: id, duration: duration)
-        memo.draft = .unwritten(recordingName: name.flatMap(DishName.fromFile))
+        memo.draft = .unwritten(recordingName: name.flatMap(DishName.fromFile), source: source)
         context.insert(memo)
         try context.save()
     }
@@ -319,7 +347,9 @@ import SwiftData
         if let memo = memo(id) {
             memo.stage = .reviewed
             memo.recipeID = recipeID
-            memo.draft = RecipeDraft(content: content, flags: openFlags)
+            var checked = RecipeDraft(content: content, flags: openFlags)
+            checked.source = memo.draft?.source
+            memo.draft = checked
         }
         if try saveRecipe(recipeID, content, memo: id) == nil { try commit() }
         return recipeID
@@ -332,7 +362,7 @@ import SwiftData
             recipe.memoID = nil
         }
         try context.save()
-        try? FileManager.default.removeItem(at: memoURL(id))
+        for file in [memoURL(id)] + photoURLs(ofMemo: id) { try? FileManager.default.removeItem(at: file) }
     }
 
     // MARK: - Outbox

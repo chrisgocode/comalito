@@ -307,6 +307,7 @@ struct DraftChecker {
     }
 
     private func firstMention(of name: String) -> SpokenMoment? {
+        if transcript.isWritten == true { return nil }
         let wanted = Words.significant(in: name.split(separator: ",").first.map(String.init) ?? name)
         let index = transcript.words.firstIndex { word in
             Words.stems(in: word.text).contains { wanted.contains($0) }

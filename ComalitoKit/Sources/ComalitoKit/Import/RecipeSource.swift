@@ -1,0 +1,104 @@
+import Foundation
+
+/// Where a recipe is read from when nobody tells it: a page, a photo, a video, or words from another app.
+public struct RecipeSource: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case link, photo, video, words
+    }
+
+    public var kind: Kind
+    /// The page it came from.
+    public var url: URL?
+    /// What was already read: a page that Safari shared, or the text shown in a video.
+    var page: RecipePage?
+    var seen: String?
+
+    /// `page` is what Safari shared, if it did.
+    public static func link(_ url: URL, page: RecipePage? = nil) -> RecipeSource {
+        RecipeSource(kind: .link, url: url, page: page)
+    }
+
+    public static var photo: RecipeSource { RecipeSource(kind: .photo) }
+    public static func words(_ text: String) -> RecipeSource { RecipeSource(kind: .words, seen: text) }
+
+    init(kind: Kind, url: URL? = nil, page: RecipePage? = nil, seen: String? = nil) {
+        self.kind = kind
+        self.url = url
+        self.page = page
+        self.seen = seen
+    }
+
+    /// "recipetineats.com", for showing where it came from.
+    public var site: String? { url.flatMap(Self.site) }
+
+    public static func site(of url: URL) -> String? {
+        guard let host = url.host()?.lowercased() else { return nil }
+        for prefix in ["www.", "m.", "vm.", "vt."] where host.hasPrefix(prefix) {
+            return String(host.dropFirst(prefix.count))
+        }
+        return host
+    }
+
+    /// The first web address in some text. Apps often share one inside a sentence.
+    public static func link(in text: String) -> URL? {
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        let matches = detector?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
+        return matches.lazy.compactMap(\.url).first { ["http", "https"].contains($0.scheme?.lowercased()) }
+    }
+}
+
+/// What `ReadPage.js` found on a page.
+public struct RecipePage: Codable, Hashable, Sendable {
+    var url: String
+    var title: String
+    var site: String
+    var caption: String
+    /// A video's subtitles.
+    var spoken: String
+    var about: String
+    /// The page's own description of itself for search engines, as JSON.
+    var data: [String]
+    var ingredients: [String]
+    var steps: [String]
+    var text: String
+
+    init(
+        url: String = "",
+        title: String = "",
+        site: String = "",
+        caption: String = "",
+        spoken: String = "",
+        about: String = "",
+        data: [String] = [],
+        ingredients: [String] = [],
+        steps: [String] = [],
+        text: String = ""
+    ) {
+        self.url = url
+        self.title = title
+        self.site = site
+        self.caption = caption
+        self.spoken = spoken
+        self.about = about
+        self.data = data
+        self.ingredients = ingredients
+        self.steps = steps
+        self.text = text
+    }
+
+    /// From what Safari hands to the share sheet.
+    public init?(shared values: [String: Any]) {
+        guard let json = try? JSONSerialization.data(withJSONObject: values),
+            let page = JSON.decode(RecipePage.self, from: json)
+        else { return nil }
+        self = page
+    }
+
+    /// The script that fills one of these.
+    static let script: String = {
+        guard let url = Bundle.module.url(forResource: "ReadPage", withExtension: "js"),
+            let script = try? String(contentsOf: url, encoding: .utf8)
+        else { preconditionFailure("ReadPage.js is missing from the package") }
+        return script
+    }()
+}

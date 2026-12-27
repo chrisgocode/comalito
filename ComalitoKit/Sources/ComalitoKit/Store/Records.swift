@@ -209,6 +209,8 @@ public struct PhotoCrop: Codable, Hashable, Sendable {
         /// The speech model isn't on this phone yet.
         case waitingForSpeechModel
         case nothingHeard
+        /// The page doesn't open, for example because it needs an account.
+        case cannotOpen
         // For all of these, the words can be sent to our server if the person agrees.
         /// This phone can't run Apple Intelligence.
         case cannotWrite
