@@ -169,15 +169,23 @@ private struct MemoRow: View {
     var memo: MemoRecord
     @Environment(AppModel.self) private var model
 
+    private var work: MemoPipeline.Work? { model.session.memos.work[memo.id] }
+
     var body: some View {
         Button {
             model.talk = .memo(memo.id)
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: "waveform").font(.title3)
+                Group {
+                    if work != nil { SmallBurner() } else { Image(systemName: "waveform").font(.title3) }
+                }
+                .frame(minWidth: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).type(.button)
-                    Text(detail).type(.supporting).foregroundStyle(Color.secondaryInk)
+                    Group {
+                        if let work { Text(work.status).monospacedDigit() } else { Text(detail) }
+                    }
+                    .type(.supporting).foregroundStyle(Color.secondaryInk)
                 }
                 Spacer()
                 Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
@@ -191,7 +199,7 @@ private struct MemoRow: View {
     }
 
     private var title: String {
-        if let title = memo.draft?.content.title.nonEmptyTitle { return title }
+        if let title = (work?.draft ?? memo.draft)?.content.title.nonEmptyTitle { return title }
         return String(localized: "Recording, \(memo.duration.clock)")
     }
 
@@ -201,7 +209,7 @@ private struct MemoRow: View {
         case (_, .cannotWrite): "Needs you to continue"
         case (_, .nothingHeard): "No recipe in that recording"
         case (_, .waitingForSpeechModel): "Waiting for the language download"
-        default: "Writing the recipe"
+        default: "Not finished yet"
         }
     }
 }

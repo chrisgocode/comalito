@@ -81,6 +81,25 @@ struct DiscardButton: View {
     }
 }
 
+extension View {
+    /// Keeps changes until they are saved or discarded: from swiping the sheet away, and from what a notification or
+    /// link would open over it.
+    func protectsEdits(_ hasEdits: Bool) -> some View { modifier(EditProtection(hasEdits: hasEdits)) }
+}
+
+private struct EditProtection: ViewModifier {
+    var hasEdits: Bool
+    @Environment(AppModel.self) private var model
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .interactiveDismissDisabled(hasEdits)
+            .onChange(of: hasEdits, initial: true) { if hasEdits { model.editsBegan(in: id) } }
+            .onDisappear { model.editorClosed(id) }
+    }
+}
+
 /// Save in a toolbar, solid so it stands out from Close.
 struct SaveButton: View {
     var title: LocalizedStringKey = "Save"

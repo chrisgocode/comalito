@@ -53,9 +53,28 @@
 
     extension MemoPipeline.Models {
         static let samples = MemoPipeline.Models(
-            transcribe: { _ in
-                try await Task.sleep(for: .seconds(1))
-                return await Sample.transcript
+            listen: { _ in
+                AsyncThrowingStream { continuation in
+                    let task = Task {
+                        // Launching with `-download YES` shows the first time, when the languages are missing.
+                        if UserDefaults.standard.bool(forKey: "download") {
+                            for part in 0..<20 {
+                                continuation.yield(.downloading(Double(part) / 20))
+                                try await Task.sleep(for: .milliseconds(400))
+                            }
+                        }
+                        let whole = await Sample.transcript
+                        for count in stride(from: 8, to: whole.words.count, by: 8) {
+                            continuation.yield(
+                                .heard(Transcript(words: Array(whole.words.prefix(count)), language: "en"))
+                            )
+                            try await Task.sleep(for: .milliseconds(400))
+                        }
+                        continuation.yield(.done(whole))
+                        continuation.finish()
+                    }
+                    continuation.onTermination = { _ in task.cancel() }
+                }
             },
             write: { _ in
                 AsyncThrowingStream { continuation in
@@ -64,12 +83,17 @@
                         let lines = whole.content.ingredients.count
                         // Launching with `-cannotWrite YES` shows what happens without Apple Intelligence.
                         if UserDefaults.standard.bool(forKey: "cannotWrite") {
-                            return continuation.finish(throwing: CocoaError(.featureUnsupported))
+                            return continuation.finish(throwing: RecipeWriter.Failure.unavailable)
                         }
                         if UserDefaults.standard.bool(forKey: "nothingHeard") {
                             continuation.yield(RecipeDraft(content: RecipeContent()))
                             return continuation.finish()
                         }
+                        // `-busy YES` shows a phone that holds the model back.
+                        if UserDefaults.standard.bool(forKey: "busy") {
+                            return continuation.finish(throwing: RecipeWriter.Failure.busy)
+                        }
+                        try await Task.sleep(for: .seconds(2))
                         for count in 0...(lines + whole.content.steps.count) {
                             var part = whole
                             part.content.ingredients = Array(whole.content.ingredients.prefix(count))

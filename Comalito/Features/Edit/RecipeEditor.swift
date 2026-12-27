@@ -24,7 +24,7 @@ struct RecipeEditor: View {
         RecipeForm(content: $content, changes: recipe.map { RecipeChange.between($0.content, content) } ?? [])
             .navigationTitle(recipe == nil ? "New recipe" : "Edit recipe")
             .navigationBarTitleDisplayMode(.inline)
-            .interactiveDismissDisabled(hasEdits)
+            .protectsEdits(hasEdits)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { DiscardButton(hasEdits: hasEdits) }
                 ToolbarItem(placement: .confirmationAction) {

@@ -5,6 +5,7 @@ import UIKit
 
 @main
 struct ComalitoApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var start = Start()
 
     init() {
@@ -33,6 +34,7 @@ struct ComalitoApp: App {
                     // Another account means other data everywhere, so every screen starts over.
                     .id(ObjectIdentifier(model.session.library))
                     .modelContainer(model.session.library.container)
+                    .onAppear { delegate.open = { model.openMemo($0) } }
             case .failure:
                 CannotOpenView()
             }

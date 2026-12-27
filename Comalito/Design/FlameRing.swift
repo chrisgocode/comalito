@@ -4,7 +4,7 @@ import SwiftUI
 struct FlameRing: View {
     enum Heat: Equatable {
         case off
-        /// While the recipe is being written.
+        /// While a recipe is being written. Burns quietly by itself.
         case low
         /// How loud the voice is, 0 to 1.
         case voice(Double)
@@ -32,8 +32,10 @@ struct FlameRing: View {
 
     /// A timer stays still, so it can be read. It changes once a second.
     private var flickers: Bool {
-        if case .voice = heat { return !reduceMotion }
-        return false
+        switch heat {
+        case .voice, .low: !reduceMotion
+        case .off, .timer: false
+        }
     }
 
     private func draw(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
@@ -53,7 +55,9 @@ struct FlameRing: View {
                 jet.fill(Path(ellipseIn: CGRect(x: -1.5, y: -9, width: 3, height: 3)), with: .color(.port))
                 continue
             }
-            let lean = sin(Double(index) * 2.4) * 2.5
+            var lean = sin(Double(index) * 2.4) * 2.5
+            // A draught moves along the ring.
+            if heat == .low { lean += 3.5 * sin(time * 2.1 - Double(index) * 0.45) }
             let width = isWhole ? 9.0 : 8 + height * 0.1
             jet.fill(Self.tongue(width: width, height: height, lean: lean), with: .color(.flame))
             jet.fill(
@@ -66,7 +70,11 @@ struct FlameRing: View {
     private func height(_ index: Int, degrees: Double, time: TimeInterval) -> Double {
         switch heat {
         case .off: return 0
-        case .low: return 17 + 3 * sin(Double(index) * 1.7)
+        case .low:
+            let seed = Double(index) * 12.9898
+            if !flickers { return 24 + 4 * sin(Double(index) * 1.7) }
+            let slow = sin(time * 1.7 + seed) * sin(time * 2.9 + seed * 1.7)
+            return 25 + 9 * slow + 4 * sin(time * 7.3 + seed * 2.3)
         case .timer(let left):
             // They go out clockwise from the top.
             return Double(index) / Double(jets) >= 1 - left ? 17 : 0
@@ -95,5 +103,20 @@ struct FlameRing: View {
         )
         path.closeSubpath()
         return path
+    }
+}
+
+/// A comal on a low flame, as small as an icon. Something is being written.
+struct SmallBurner: View {
+    var size: CGFloat = 40
+
+    var body: some View {
+        ZStack {
+            FlameRing(heat: .low, radius: 34, jets: 16).frame(width: 140, height: 140)
+            Iron(diameter: 68)
+        }
+        .scaleEffect(size / 140)
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }

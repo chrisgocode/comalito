@@ -45,6 +45,15 @@ The memo is a saved job, `recorded → transcribed → drafted → reviewed`, so
 
 If Foundation Models are unavailable, the app offers to send the **transcript** to our server, after asking permission. If that is declined or fails, it opens the editor with the transcript alongside. Audio is never sent to our servers.
 
+**In the background.** `MemoPipeline` belongs to no screen, so people can leave as soon as they stop talking.
+
+- `RecipeWork` asks for a `BGContinuedProcessingTask` when someone starts a recipe. The system shows its progress and lets people stop it. If the system refuses, the app still has the half minute every app gets.
+- When the time runs out, the recording is paused at its last saved stage and continues when the app opens.
+- Foundation Models limits apps in the background. That error means "later", so it is tried again after 3, 10 and 25 seconds, and then paused. Any other error means this phone can't write it.
+- `Notices` sends a local notification when a recipe is ready, needs the person, or was paused. No server or push is involved.
+- The speech languages download at first launch, so the first recording doesn't have to wait for them.
+- The simulator has no continued background tasks. Check changes here on an iPhone.
+
 ## Data model
 
 | Record | Notes |
@@ -113,6 +122,7 @@ Gemma 4 writes the draft. It is given a strict JSON schema, but Workers AI doesn
 |---|---|
 | No network, or Worker down | App works; outbox waits and retries with backoff |
 | App killed while recording or drafting | Audio is on disk; the job resumes |
+| System stops the work in the background | A notification says so; it continues from the last stage when the app opens |
 | Speech model not downloaded yet | The memo waits as `recorded` and continues once the model arrives |
 | Duplicate or replayed request | Applied once |
 | D1 overloaded | 503; the phone retries |

@@ -1,6 +1,7 @@
 import ComalitoKit
 import Observation
 import SwiftUI
+import UIKit
 
 /// What the whole app shares: the session, what is on top, and what to do after signing in.
 @Observable final class AppModel {
@@ -41,13 +42,16 @@ import SwiftUI
 
     let session: Session
     let timers = CookTimers()
+    let work: RecipeWork
     let player = Player()
 
     var section = Section.recipes
     var recipePath = NavigationPath()
     var talk: Talk?
     /// The recording open in the recording flow.
-    var openMemo: UUID?
+    var openMemo: UUID? {
+        didSet { if let openMemo { Notices.clear(openMemo) } }
+    }
     var signIn: SignIn?
     var cooking: Cooking?
     var isImporting = false
@@ -59,7 +63,56 @@ import SwiftUI
 
     var library: Library { session.library }
 
-    init(session: Session) { self.session = session }
+    init(session: Session) {
+        self.session = session
+        work = RecipeWork(session: session)
+        session.onMemoStop = { [weak self] in self?.memoStopped($0) }
+    }
+
+    // MARK: - Recordings
+
+    /// Starts or continues a recording's recipe, also while the app is closed.
+    func write(_ memo: UUID) {
+        session.memos.process(memo)
+        work.keepGoing(memo)
+    }
+
+    /// Says so, unless the person is looking at it.
+    private func memoStopped(_ id: UUID) {
+        guard let memo = library.memo(id) else { return }
+        if openMemo == id, UIApplication.shared.applicationState != .background { return }
+        Notices.tell(about: memo, isPaused: session.memos.paused.contains(id))
+    }
+
+    /// Opens a recording from its notification.
+    func openMemo(_ id: UUID) {
+        guard unsaved.isEmpty else { return afterEdits = { [weak self] in self?.openMemo(id) } }
+        guard library.memo(id) != nil, openMemo != id else { return }
+        // Someone is talking. It waits at the top of Recipes.
+        if case .new = talk, openMemo == nil { return }
+        section = .recipes
+        cooking = nil
+        isImporting = false
+        talk = .memo(id)
+    }
+
+    // MARK: - Unsaved changes
+
+    /// Editors with changes nobody saved yet. Opening something from outside the app would close and lose them.
+    @ObservationIgnored private var unsaved: Set<UUID> = []
+    /// What to open once they are closed. Only the last thing asked for.
+    @ObservationIgnored private var afterEdits: (() -> Void)?
+
+    func editsBegan(in editor: UUID) { unsaved.insert(editor) }
+
+    func editorClosed(_ editor: UUID) {
+        unsaved.remove(editor)
+        guard unsaved.isEmpty, let next = afterEdits else { return }
+        afterEdits = nil
+        next()
+    }
+
+    // MARK: - Shared actions
 
     /// Runs a save. If it fails, says so and leaves the screen as it is.
     @discardableResult
@@ -98,6 +151,8 @@ import SwiftUI
         linkedRecipe = nil
         talk = talk == nil ? nil : openMemo.map(Talk.memo)
         messageHosts = []
+        unsaved = []
+        afterEdits = nil
         timers.stopAll { library.recipe($0) == nil }
         session.resume()
     }
@@ -107,6 +162,7 @@ import SwiftUI
 
     /// Opens `/r/<recipe>` links and audio files sent from other apps.
     func open(_ url: URL) {
+        guard unsaved.isEmpty else { return afterEdits = { [weak self] in self?.open(url) } }
         if url.isFileURL {
             importMemo(from: url)
         } else if url.pathComponents.count == 3, url.pathComponents[1] == "r",
@@ -123,7 +179,7 @@ import SwiftUI
             defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
             do {
                 try await library.addMemo(id, from: url)
-                session.memos.process(id)
+                write(id)
                 isImporting = false
                 talk = .memo(id)
             } catch {

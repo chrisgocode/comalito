@@ -81,7 +81,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 
 **FlameRing** `(.voice(level) | .low | .timer(remaining) | .off)`. Flat tongues, two fills, iron drawn over their feet.
 - Voice: 28 jets over an arc, on a disc of radius 252 centred 46 below the screen. about 20 to 70 visible, highest at the top.
-- Low: the same jets, even, about 21 visible.
+- Low: the same jets, about 25 visible. They flicker unevenly and a draught leans them along the ring, so it always looks lit. `SmallBurner` is this at icon size.
 - Timer: 60 jets on radius 120. Redraw **once a second**, no flicker. They go out clockwise from the top.
 - Off: one dot per jet.
 
@@ -97,7 +97,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 
 **First run.** The whole comal is the Talk button. It moves to the bottom of the screen and lights. Import memo and Type sit below because the + menu is easy to miss on an empty screen.
 
-**Recipes.** Six rows. Sort: last opened, most cooked, name. + holds Import memo and Type.
+**Recipes.** Six rows. Unfinished recordings wait above them. One being written shows a small burner and what is happening: "Writing, 6 lines so far". Sort: last opened, most cooked, name. + holds Import memo and Type.
 
 **Search.** Name, person, ingredient, notes, meal notes, and friends' recipes. A match outside the name is quoted under it.
 
@@ -105,7 +105,16 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 
 **Talking.** Only the words, anchored above the flame; newest phrase in `ink`, the rest in `secondary`, older lines scrolling off the top. Nothing to tap but Pause, Done and Cancel. Cancel asks "Delete this recording?".
 
-**Writing the recipe.** 5 to 15 seconds. Lines arrive in order. A correction opens at 72 with its quote and play button, and stays open until writing ends. Low flame. The user may leave; the draft waits at the top of Recipes. Then it becomes the draft.
+**Writing the recipe.** About 15 seconds for each minute of talking, longer the first time, when English and Spanish have to download. Nobody has to wait here, and the screen says so.
+- It is never blank: what is happening, then the words as they are heard, then the recipe's lines in order.
+- On the iron: how far it is ("Listening, 0:48 of 1:54") and "Do something else".
+- A correction opens at 72 with its quote and play button, and stays open until writing ends. Then it becomes the draft.
+- The first time, the system asks to allow notifications here, where the reason is on screen. If the answer is no, the text stops promising one.
+
+**Notifications.** Only about a recording, and never about the one on screen. Tapping opens it. If something typed isn't saved yet, it opens once that is saved or discarded.
+- *Ready:* the dish, and how many lines to check.
+- *Needs you:* nothing understood, this iPhone can't write it, or no connection for the language download.
+- *Isn't finished:* the system stopped the work. Opening Comal continues it.
 
 **Check the recipe.** From and Serves first, blank if not said. Then lines, 44 tall, tap to edit.
 - *Corrected:* "Keep 3" (chosen) or "Use 2".
@@ -121,6 +130,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 | Microphone off | Open Settings, Type |
 | Stopped by a call | Keep talking (adds to the same recording), Write the recipe |
 | Nothing understood | The words heard, the recording, Talk, Type |
+| Stopped halfway | Go on. It also continues by itself when the app opens |
 | No Apple Intelligence | The exact words to be sent, Send the words, Write it yourself |
 
 Write it yourself: transcript above, form below. Tap a word to hear it from there. With the keyboard up the transcript shrinks to three lines.
@@ -164,6 +174,7 @@ Talk · Import memo · Type · Save · Start cooking · Add a meal · Make it mi
 | Moment | Motion | Reduce Motion |
 |---|---|---|
 | Tap Talk | Comal slides down, jets light from the centre, 0.5 s | Cross-fade |
+| Writing | Low jets flicker and sway | Still jets |
 | Voice | Jet height follows level, 80 ms smoothing | Three fixed heights |
 | Done | Jets drop to low; words fade as lines arrive, 0.3 s | Cross-fade |
 | Correction | Bar crosses 0.18 s, patch wipes in 0.22 s, light haptic | Cross-fade |

@@ -83,7 +83,7 @@ private struct TalkingView: View {
         Task {
             // Shows Writing right away; the recording is compressed meanwhile.
             done(id)
-            if await !recorder.finish(with: model.session.memos) {
+            if await !recorder.finish(then: model.write) {
                 model.problem = "That couldn’t be saved. Your iPhone may be out of space."
                 dismiss()
             }
@@ -256,8 +256,10 @@ private struct MemoView: View {
                 case .cannotWrite: CannotWriteView(memo: memo)
                 case .waitingForSpeechModel: waiting
                 }
+            } else if model.session.memos.paused.contains(id) {
+                paused
             } else {
-                WritingView(memo: memo, draft: model.session.memos.writing[id], url: model.library.memoURL(id))
+                WritingView(work: model.session.memos.work[id], url: model.library.memoURL(id))
             }
         }
         .sheet(isPresented: $isTyping, onDismiss: { dismiss() }) { NavigationStack { RecipeEditor(recipe: nil) } }
@@ -293,13 +295,25 @@ private struct MemoView: View {
         .toolbar { ToolbarItem(placement: .cancellationAction) { DeleteMemoButton(id: id) } }
     }
 
+    private var paused: some View {
+        Message(
+            title: "The recipe isn’t finished",
+            text: "Your iPhone stopped it halfway. Your recording is safe, and Comal goes on from where it was."
+        ) {
+            Button("Go on") { model.write(id) }.buttonStyle(.primary).padding(.top, 8)
+        }
+        .padding(Space.margin)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { DeleteMemoButton(id: id) } }
+    }
+
     private var waiting: some View {
         Message(
             title: "Your recording is saved",
             text:
                 "Your iPhone still has to download the language it needs to understand it. Connect to Wi-Fi and try again. Comal also tries by itself."
         ) {
-            Button("Try again") { model.session.memos.process(id) }.buttonStyle(.primary).padding(.top, 8)
+            Button("Try again") { model.write(id) }.buttonStyle(.primary).padding(.top, 8)
         }
         .padding(Space.margin)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -327,43 +341,79 @@ struct DeleteMemoButton: View {
     }
 }
 
-/// Lines arrive as they are written. Corrections stay open, large, until the end.
+/// For whoever wants to watch. First the words as they are heard, then the lines as they are written.
+/// The work goes on without this screen, and it says so.
 private struct WritingView: View {
-    var memo: MemoRecord?
-    var draft: RecipeDraft?
+    /// Nothing for a moment after talking, while the recording is saved.
+    var work: MemoPipeline.Work?
     var url: URL
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// People can say no to notifications. Then don't promise one.
+    @State private var canNotify = true
 
     var body: some View {
+        let hasLines = (work?.lines ?? 0) > 0
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                if let draft {
+                if hasLines, let draft = work?.draft {
                     lines(draft)
                 } else {
-                    Text(memo?.transcript?.text ?? "").type(.transcript).foregroundStyle(Color.secondaryInk).lineLimit(
-                        8
-                    )
+                    Message(title: title, text: explanation) {}.padding(.bottom, 16)
+                    if let words = work?.heard?.text {
+                        Text(words).type(.transcript).foregroundStyle(Color.secondaryInk)
+                            .transition(.opacity)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Space.margin)
+            .padding(.top, hasLines ? 0 : 12)
             .padding(.bottom, 24)
-            .animation(.easeOut(duration: 0.3), value: draft)
+            .animation(.easeOut(duration: 0.3), value: work?.draft)
+            .animation(.easeOut(duration: 0.3), value: work?.heard)
         }
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .defaultScrollAnchor(hasLines ? .bottom : .top, for: .sizeChanges)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Stove(heat: .low) {
-                VStack(spacing: 4) {
-                    Text("Writing the recipe").type(.primaryButton)
-                    if let memo { Text("You talked for \(memo.duration.clock)").type(.supporting).opacity(0.75) }
+                VStack(spacing: 14) {
+                    Text(work?.status ?? String(localized: "Getting ready"))
+                        .type(.primaryButton).monospacedDigit().contentTransition(.numericText())
+                        .foregroundStyle(Color.onIron)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .accessibilityAddTraits(.updatesFrequently)
+                    Button("Do something else") { dismiss() }.buttonStyle(.ironMain)
                 }
-                .foregroundStyle(Color.onIron)
-                .padding(.bottom, 36)
+                .padding(.bottom, 6)
             }
         }
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
+        .task {
+            // Lets the screen be read before the system's question covers it. Someone who leaves sooner is asked at once.
+            try? await Task.sleep(for: .seconds(1.5))
+            await Notices.ask()
+            canNotify = await Notices.isAllowed
+        }
+    }
+
+    private var title: LocalizedStringKey {
+        switch work?.step {
+        case .downloading: "Getting your iPhone ready to listen"
+        case .writing: "Writing down what you said"
+        default: "Listening to your recording"
+        }
+    }
+
+    private var explanation: LocalizedStringKey {
+        if case .downloading = work?.step {
+            return canNotify
+                ? "It’s downloading English and Spanish. This happens only once. You don’t have to wait: Comal tells you when the recipe is ready."
+                : "It’s downloading English and Spanish. This happens only once. You don’t have to wait: the recipe will be at the top of Recipes."
+        }
+        return canNotify
+            ? "You don’t have to wait. Do something else, even in another app, and Comal tells you when the recipe is ready."
+            : "You don’t have to wait. Do something else, and the recipe will be at the top of Recipes."
     }
 
     @ViewBuilder private func lines(_ draft: RecipeDraft) -> some View {
@@ -476,7 +526,9 @@ private struct CannotWriteView: View {
             isSending = true
             defer { isSending = false }
             do {
-                try await model.session.memos.sendWords(of: id, using: model.session.api)
+                try await model.work.finishing {
+                    try await model.session.memos.sendWords(of: id, using: model.session.api)
+                }
             } catch let error as ServerError where error.code == "draft_limit" {
                 model.problem = "That’s a lot of recipes for one day. Try again tomorrow, or write this one yourself."
             } catch {

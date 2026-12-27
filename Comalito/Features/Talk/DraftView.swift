@@ -64,7 +64,7 @@ struct DraftView: View {
             ToolbarItem(placement: .topBarTrailing) { play }
         }
         .sheet(item: $editing) { LineEditor(line: $0, content: $content) }
-        .interactiveDismissDisabled(isSaved && hasEdits)
+        .protectsEdits(isSaved && hasEdits)
         // Also when the app is put away, since it may not come back.
         .onChange(of: scenePhase) { if scenePhase != .active { keep() } }
         .onDisappear {

@@ -68,7 +68,7 @@ struct MealEditor: View {
                     SaveButton(action: save).disabled(isReadingPhoto)
                 }
             }
-            .interactiveDismissDisabled(hasEdits)
+            .protectsEdits(hasEdits)
         }
         .presentsMessages()
         .task { if let id = entry.photoID { photoImage = await model.session.photo(id, .large).flatMap(UIImage.init) } }

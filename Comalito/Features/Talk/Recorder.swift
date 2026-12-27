@@ -78,12 +78,12 @@ import Synchronization
     }
 
     /// Stops and hands the recording over. It is safe on disk before this returns.
-    func finish(with memos: MemoPipeline) async -> Bool {
+    func finish(then write: (UUID) -> Void) async -> Bool {
         await stop()
         do {
             try await library.addMemo(id, from: file)
             try? FileManager.default.removeItem(at: file)
-            memos.process(id)
+            write(id)
             return true
         } catch {
             // The file stays, and the next launch tries again.

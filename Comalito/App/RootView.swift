@@ -31,7 +31,16 @@ struct RootView: View {
             model.session.resume()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.session.sync?.schedule() }
+            switch phase {
+            case .active:
+                model.session.sync?.schedule()
+                model.session.memos.resumePaused()
+                model.work.becameActive()
+                // The recording on screen finished while the app was closed.
+                if let memo = model.openMemo { Notices.clear(memo) }
+            case .background: model.work.enterBackground()
+            default: break
+            }
         }
     }
 }
