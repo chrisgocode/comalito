@@ -70,6 +70,39 @@ export class Phone {
     return this.get<Pull>(`/v1/sync/pull?after=${after}&limit=${limit}`)
   }
 
+  /** Everything the household shares, read the way a phone does. */
+  home(household?: string, after = 0, limit = 200) {
+    const from = household ? `household=${household}&` : ''
+    return this.get<Pull & { household: Record<string, unknown> | null }>(
+      `/v1/household/pull?${from}after=${after}&limit=${limit}`,
+    )
+  }
+
+  async startHousehold(you = 'Elena') {
+    const household = id()
+    const response = await this.send('POST', '/v1/household', {
+      id: household,
+      name: 'Casa Marín',
+      you,
+    })
+    expect(response.status).toBe(204)
+    return household
+  }
+
+  async invite() {
+    const response = await this.send('POST', '/v1/household/invitations')
+    expect(response.status).toBe(201)
+    return response.json<{ id: string; token: string }>()
+  }
+
+  join(token: string, you: string) {
+    return this.send('POST', '/v1/household/join', { token, you })
+  }
+
+  leave(person = this.userId) {
+    return this.send('DELETE', `/v1/household/people/${person}`)
+  }
+
   async addPhoto(photoId = id()) {
     for (const size of ['large', 'small']) {
       const response = await this.send('PUT', `/v1/photos/${photoId}/${size}`, JPEG)
@@ -141,7 +174,14 @@ export function saveRecipe(
 }
 
 export function saveGrocery(
-  options: { entryId?: string; checked?: boolean; updatedAt?: number } = {},
+  options: {
+    entryId?: string
+    amount?: string
+    checked?: boolean
+    checkedAt?: number
+    updatedAt?: number
+    recipeId?: string
+  } = {},
 ) {
   return {
     type: 'grocery.save',
@@ -150,9 +190,11 @@ export function saveGrocery(
     schema: 1,
     content: {
       name: 'garlic',
-      amount: '4 cloves',
+      amount: options.amount ?? '4 cloves',
       aisle: 'produce',
       checked: options.checked ?? false,
+      checkedAt: options.checkedAt,
+      recipeId: options.recipeId,
       addedAt: 1_000,
     },
     updatedAt: options.updatedAt ?? 1_000,
@@ -171,7 +213,15 @@ export function savePlan(day = '2026-12-28') {
 }
 
 export function saveMeal(
-  options: { mealId?: string; note?: string; updatedAt?: number; photoId?: string } = {},
+  options: {
+    mealId?: string
+    note?: string
+    updatedAt?: number
+    photoId?: string
+    recipeId?: string
+    cookedAt?: number
+    hidden?: boolean
+  } = {},
 ) {
   return {
     type: 'meal.save',
@@ -179,7 +229,22 @@ export function saveMeal(
     mealId: options.mealId ?? id(),
     schema: 1,
     photoId: options.photoId,
-    content: { title: 'Pozole', cookedAt: 1_000, note: options.note ?? '', rim: 'steel' },
+    content: {
+      title: 'Pozole',
+      recipeId: options.recipeId,
+      cookedAt: options.cookedAt ?? 1_000,
+      stars: 2,
+      note: options.note ?? '',
+      rim: 'steel',
+      hidden: options.hidden,
+    },
     updatedAt: options.updatedAt ?? 1_000,
   }
 }
+
+export const putInCookbook = (recipeId: string, home = true) => ({
+  type: 'recipe.home',
+  id: id(),
+  recipeId,
+  home,
+})

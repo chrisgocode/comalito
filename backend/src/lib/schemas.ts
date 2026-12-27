@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /** The newest record layout this server understands. Raise it together with `SyncSchema.current` in ComalitoKit. */
-export const CURRENT_SCHEMA = 2
+export const CURRENT_SCHEMA = 3
 
 export const uuid = z.uuid().transform((id) => id.toLowerCase())
 const milliseconds = z.int().min(0)
@@ -47,6 +47,8 @@ export const mealContent = z.object({
   note: z.string().max(5000),
   crop: crop.nullish(),
   rim: z.string().max(20),
+  /** Not shown at home, although the recipe is in the cookbook. Since schema 3. */
+  hidden: z.boolean().nullish(),
 })
 
 export const groceryContent = z.object({
@@ -54,10 +56,14 @@ export const groceryContent = z.object({
   amount: z.string().max(60),
   aisle: z.string().max(20),
   checked: z.boolean(),
+  /** When it was ticked or unticked. Kept apart from the text's time, so a tick never undoes somebody's correction. */
+  checkedAt: milliseconds.nullish(),
   recipeId: uuid.nullish(),
   recipeTitle: z.string().max(200).nullish(),
   planId: uuid.nullish(),
   addedAt: milliseconds,
+  /** Kept on its own line, although it looks like something else on the list. Since schema 3. */
+  apart: z.boolean().nullish(),
 })
 
 export const planContent = z.object({
@@ -66,6 +72,9 @@ export const planContent = z.object({
   title: z.string().trim().min(1).max(200),
   servings: z.int().min(1).max(999).nullish(),
   groceriesAdded: z.boolean(),
+  /** Who is going to cook, and who did. Since schema 3. */
+  cookId: uuid.nullish(),
+  cookedBy: uuid.nullish(),
 })
 
 const schema = z.int().min(1).max(CURRENT_SCHEMA)
@@ -87,6 +96,7 @@ export const change = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('recipe.delete'), id: uuid, recipeId: uuid }),
   z.object({ type: z.literal('recipe.restore'), id: uuid, recipeId: uuid }),
+  z.object({ type: z.literal('recipe.home'), id: uuid, recipeId: uuid, home: z.boolean() }),
   z.object({
     type: z.literal('meal.save'),
     id: uuid,
@@ -147,3 +157,7 @@ export const handle = z
   .trim()
   .toLowerCase()
   .regex(/^[a-z0-9_]{3,20}$/)
+
+export const householdName = z.string().trim().min(1).max(50)
+export const personName = z.string().trim().min(1).max(30)
+export const tableSize = z.int().min(1).max(50)

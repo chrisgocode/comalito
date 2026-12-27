@@ -1,6 +1,7 @@
 import type { Env, Job } from './env'
 import { alertOperator } from './lib/alert'
 import { revokeAppleToken } from './lib/apple'
+import { homeFor, leave } from './lib/household'
 import { checkPhoto, checkText, type Refusal, recipeText } from './lib/moderation'
 import { photoFolder, photoKey, photoSizes } from './lib/photos'
 import { publicChange, recipeContent } from './lib/schemas'
@@ -80,8 +81,16 @@ async function eraseAccount(env: Env, userId: string) {
     .first<{ deleting_at: number; apple_refresh_token: string | null }>()
   if (!user) return
 
+  // Before anything is erased: what they shared stays with the others, as copies.
+  const home = await homeFor(env.DB, userId)
+  if (home) await env.DB.batch(leave(env.DB, userId, home.household_id, { erases: true }))
+
   const remove = (sql: string) => env.DB.prepare(sql).bind(userId)
   await env.DB.batch([
+    // Left before, perhaps, but the changes they made still say their name.
+    remove('UPDATE household_members SET name = NULL WHERE user_id = ?'),
+    remove('DELETE FROM household_plates WHERE user_id = ? AND removed_at IS NOT NULL'),
+    remove('DELETE FROM household_invites WHERE invited_by = ?1 OR used_by = ?1'),
     remove('DELETE FROM publications WHERE user_id = ?'),
     remove('DELETE FROM follows WHERE user_id = ?1 OR followed_id = ?1'),
     remove('DELETE FROM blocks WHERE user_id = ?1 OR blocked_id = ?1'),
@@ -173,6 +182,19 @@ export async function cleanUp(env: Env, now: number) {
     env.DB.prepare(
       `UPDATE entries SET content = '{}' WHERE deleted_at < ? AND content <> '{}'`,
     ).bind(cutoff),
+    // Closed households: everybody who was in one has their own copies.
+    ...[
+      'entries WHERE user_id',
+      'household_recipes WHERE household_id',
+      'household_versions WHERE household_id',
+      'household_plates WHERE household_id',
+      'household_invites WHERE household_id',
+    ].map((rows) =>
+      env.DB.prepare(`DELETE FROM ${rows} IN (SELECT id FROM households WHERE closed_at < ?)`).bind(
+        cutoff,
+      ),
+    ),
+    env.DB.prepare('DELETE FROM household_invites WHERE expires_at < ?').bind(cutoff),
     env.DB.prepare('DELETE FROM sessions WHERE last_used_at < ?').bind(now - 180 * DAY),
     env.DB.prepare('DELETE FROM draft_usage WHERE day < ?').bind(
       new Date(now - 7 * DAY).toISOString().slice(0, 10),

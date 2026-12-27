@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../env'
 import { constraintFailed, unauthorized } from '../lib/errors'
+import { homeFor, homeOf, isAtHome, listOf, refreshPlates } from '../lib/household'
 import { body, query } from '../lib/request'
 import { type Change, CURRENT_SCHEMA, change } from '../lib/schemas'
 import { notBlocked } from '../lib/visibility'
@@ -54,44 +55,57 @@ async function apply(db: D1Database, userId: string, change: Change): Promise<Re
       )
       .bind(userId, change.id),
   ]
-  const nextSeq = () => db.prepare('UPDATE users SET seq = seq + 1 WHERE id = ?').bind(userId)
+  const nextSeq = (owner = userId) =>
+    db.prepare('UPDATE users SET seq = seq + 1 WHERE id = ?').bind(owner)
   const reject = (code: string): Result => ({ id: change.id, status: 'rejected', code })
   const now = Date.now()
 
-  // IDs never change owner, so these lookups can't be overtaken by another request.
   switch (change.type) {
     case 'recipe.save': {
       const { recipeId, version, forkedFrom } = change
+      // A recipe never changes owner, so this can't be overtaken by another request.
       const recipe = await db
         .prepare(
-          `SELECT r.user_id, v.schema FROM recipes r LEFT JOIN recipe_versions v ON v.id = r.version_id
-           WHERE r.id = ?`,
+          `SELECT r.user_id, v.schema, ${isAtHome('?1', '?2')} AS is_at_home
+           FROM recipes r LEFT JOIN recipe_versions v ON v.id = r.version_id WHERE r.id = ?1`,
         )
-        .bind(recipeId)
-        .first<{ user_id: string; schema: number | null }>()
-      if (recipe && recipe.user_id !== userId) return reject('not_found')
+        .bind(recipeId, userId)
+        .first<{ user_id: string; schema: number | null; is_at_home: number }>()
+      const owner = recipe?.user_id ?? userId
+      if (owner !== userId) {
+        if (!recipe?.is_at_home) return reject('not_found')
+        // Said again inside the batch: the recipe may be taken out, or this person removed, at this very moment.
+        statements[0] = db
+          .prepare(
+            `INSERT INTO applied_changes (user_id, change_id)
+             VALUES ((SELECT id FROM users WHERE id = ?1 AND status = 'active' AND ${isAtHome('?3', '?1')}), ?2)`,
+          )
+          .bind(userId, change.id, recipeId)
+      }
       // An old app would drop the fields it doesn't know about.
       if ((recipe?.schema ?? 0) > version.schema) return reject('app_too_old')
       const source = !recipe && forkedFrom ? await forkSource(db, userId, forkedFrom) : null
 
       statements.push(
-        nextSeq(),
+        nextSeq(owner),
         db
           .prepare(
-            `INSERT INTO recipe_versions (id, recipe_id, user_id, parent_id, schema, content, reason, created_at, seq)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, (SELECT seq FROM users WHERE id = ?3))`,
+            `INSERT INTO recipe_versions
+               (id, recipe_id, user_id, parent_id, schema, content, reason, created_at, seq, author_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, (SELECT seq FROM users WHERE id = ?3), NULLIF(?9, ?3))`,
           )
           .bind(
             version.id,
             recipeId,
-            userId,
+            owner,
             version.parentId ?? null,
             version.schema,
             JSON.stringify(version.content),
             version.reason ?? null,
             version.createdAt,
+            userId,
           ),
-        nextSeq(),
+        nextSeq(owner),
         // Becomes current only if it was based on the current version. Deleted recipes stay deleted.
         db
           .prepare(
@@ -104,7 +118,7 @@ async function apply(db: D1Database, userId: string, change: Change): Promise<Re
           )
           .bind(
             recipeId,
-            userId,
+            owner,
             version.id,
             source?.recipeId ?? null,
             source?.versionId ?? null,
@@ -112,12 +126,26 @@ async function apply(db: D1Database, userId: string, change: Change): Promise<Re
             now,
             version.parentId ?? null,
           ),
+        ...(recipe ? showAtHome(db, recipeId, version.id) : []),
         db.prepare('SELECT version_id FROM recipes WHERE id = ?').bind(recipeId),
+      )
+      break
+    }
+    case 'recipe.home': {
+      // Only their own recipes, and only while they are in a household. Anything else changes nothing.
+      const home = await homeFor(db, userId)
+      if (!home) return reject('no_household')
+      statements.push(
+        ...(change.home
+          ? putInCookbook(db, userId, change.recipeId)
+          : takeOutOfCookbook(db, userId, change.recipeId, now)),
+        ...refreshPlates(db, homeOf('?1'), userId, { recipe: change.recipeId }),
       )
       break
     }
     case 'recipe.delete':
       statements.push(
+        ...takeOutOfCookbook(db, userId, change.recipeId, now),
         nextSeq(),
         db
           .prepare(
@@ -127,6 +155,7 @@ async function apply(db: D1Database, userId: string, change: Change): Promise<Re
           .bind(now, change.recipeId, userId),
         nextSeq(),
         db.prepare(WITHDRAW_PUBLICATION).bind(change.recipeId, userId, now),
+        ...refreshPlates(db, homeOf('?1'), userId, { recipe: change.recipeId }),
       )
       break
     case 'recipe.restore':
@@ -167,6 +196,7 @@ async function apply(db: D1Database, userId: string, change: Change): Promise<Re
             JSON.stringify(change.content),
             change.updatedAt,
           ),
+        ...refreshPlates(db, homeOf('?1'), userId, { meal: change.mealId }),
       )
       break
     }
@@ -179,49 +209,48 @@ async function apply(db: D1Database, userId: string, change: Change): Promise<Re
              WHERE id = ?2 AND user_id = ?3 AND deleted_at IS NULL`,
           )
           .bind(now, change.mealId, userId),
+        ...refreshPlates(db, homeOf('?1'), userId, { meal: change.mealId }),
       )
       break
     case 'grocery.save':
     case 'plan.save': {
       const type = change.type === 'plan.save' ? 'plan' : 'grocery'
       const entry = await db
-        .prepare('SELECT user_id, type, schema FROM entries WHERE id = ?')
-        .bind(change.entryId)
-        .first<{ user_id: string; type: string; schema: number }>()
-      if (entry && (entry.user_id !== userId || entry.type !== type)) return reject('not_found')
+        .prepare(
+          `SELECT user_id = ${listOf('?2')} AS is_on_list, type, schema FROM entries WHERE id = ?1`,
+        )
+        .bind(change.entryId, userId)
+        .first<{ is_on_list: number; type: string; schema: number }>()
+      if (entry && (!entry.is_on_list || entry.type !== type)) return reject('not_found')
       if ((entry?.schema ?? 0) > change.schema) return reject('app_too_old')
+      // A phone whose clock is ahead would otherwise win against everybody until that time comes.
+      const updatedAt = Math.min(change.updatedAt, now)
+      const content: Record<string, unknown> = { ...change.content }
+      if (change.type === 'grocery.save') {
+        const checkedAt = Math.min(change.content.checkedAt ?? change.updatedAt, now)
+        Object.assign(content, { checkedAt, addedBy: userId, changedBy: userId, checkedBy: userId })
+      }
       statements.push(
-        nextSeq(),
+        ...nextListSeq(db, userId),
         db
           .prepare(
             `INSERT INTO entries (id, user_id, type, schema, content, updated_at, seq)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, (SELECT seq FROM users WHERE id = ?2))
-             ON CONFLICT (id) DO UPDATE
-             SET schema = excluded.schema, content = excluded.content, updated_at = excluded.updated_at,
-                 seq = excluded.seq
-             WHERE entries.user_id = excluded.user_id AND entries.updated_at < excluded.updated_at
-               AND entries.deleted_at IS NULL`,
+             VALUES (?1, ${listOf('?2')}, ?3, ?4, ?5, ?6, ${LIST_SEQ})
+             ON CONFLICT (id) DO UPDATE SET ${type === 'plan' ? NEWER_PLAN : MERGED_GROCERY}`,
           )
-          .bind(
-            change.entryId,
-            userId,
-            type,
-            change.schema,
-            JSON.stringify(change.content),
-            change.updatedAt,
-          ),
+          .bind(change.entryId, userId, type, change.schema, JSON.stringify(content), updatedAt),
       )
       break
     }
     case 'entry.delete':
       statements.push(
-        nextSeq(),
+        ...nextListSeq(db, userId),
         db
           .prepare(
-            `UPDATE entries SET deleted_at = ?1, seq = (SELECT seq FROM users WHERE id = ?3)
-             WHERE id = ?2 AND user_id = ?3 AND deleted_at IS NULL`,
+            `UPDATE entries SET deleted_at = ?1, seq = ${LIST_SEQ}
+             WHERE id = ?3 AND user_id = ${listOf('?2')} AND deleted_at IS NULL`,
           )
-          .bind(now, change.entryId, userId),
+          .bind(now, userId, change.entryId),
       )
   }
 
@@ -238,18 +267,116 @@ async function apply(db: D1Database, userId: string, change: Change): Promise<Re
         change.type === 'recipe.save' && !(await wasCurrent(db, userId, change.version.id))
       return { id: change.id, status: kept ? 'conflict' : 'applied' }
     }
-    if (constraintFailed(error, 'applied_changes.user_id')) throw unauthorized()
+    if (constraintFailed(error, 'applied_changes.user_id')) {
+      // Either the account is being deleted, or somebody else's recipe just left the cookbook.
+      const user = await db
+        .prepare(`SELECT 1 FROM users WHERE id = ? AND status = 'active'`)
+        .bind(userId)
+        .first()
+      if (user) return reject('not_found')
+      throw unauthorized()
+    }
     if (constraintFailed(error, 'recipe_versions.id')) return reject('duplicate_version')
     throw error
   }
 }
+
+/** Takes the next number of whichever list this person's groceries and plans are on. */
+const nextListSeq = (db: D1Database, userId: string) =>
+  ['users', 'households'].map((table) =>
+    db.prepare(`UPDATE ${table} SET seq = seq + 1 WHERE id = ${listOf('?1')}`).bind(userId),
+  )
+/** The number just taken. The person is parameter 2. */
+const LIST_SEQ = `COALESCE((SELECT seq FROM households WHERE id = ${homeOf('?2')}), (SELECT seq FROM users WHERE id = ?2))`
+
+const NEWER_PLAN = `
+  schema = excluded.schema, content = excluded.content, updated_at = excluded.updated_at, seq = excluded.seq
+  WHERE entries.user_id = excluded.user_id AND entries.deleted_at IS NULL AND excluded.updated_at > entries.updated_at`
+
+/** The text and the tick each keep their latest change, so ticking milk can't undo somebody's "2 gallons". */
+const MERGED_GROCERY = (() => {
+  const isNewText = 'excluded.updated_at > entries.updated_at'
+  const tickedAt = (row: string) => `COALESCE(${row}.content ->> '$.checkedAt', ${row}.updated_at)`
+  const isNewTick = `${tickedAt('excluded')} > ${tickedAt('entries')}`
+  const latest = (isNew: string, field: string) =>
+    `'$.${field}', json(CASE WHEN ${isNew} THEN excluded.content -> '$.${field}' ELSE entries.content -> '$.${field}' END)`
+  return `
+    schema = excluded.schema, updated_at = MAX(excluded.updated_at, entries.updated_at), seq = excluded.seq,
+    content = json_set(CASE WHEN ${isNewText} THEN excluded.content ELSE entries.content END,
+      '$.addedBy', entries.content ->> '$.addedBy', ${latest(isNewText, 'changedBy')},
+      ${latest(isNewTick, 'checked')}, ${latest(isNewTick, 'checkedBy')},
+      '$.checkedAt', MAX(${tickedAt('excluded')}, ${tickedAt('entries')}))
+    WHERE entries.user_id = excluded.user_id AND entries.deleted_at IS NULL AND (${isNewText} OR ${isNewTick})`
+})()
+
+/** Whatever household has this recipe in its cookbook gets the new version too, also when an old app saved it. */
+const showAtHome = (db: D1Database, recipeId: string, versionId: string) => {
+  const homes =
+    'SELECT household_id FROM household_recipes WHERE recipe_id = ?1 AND removed_at IS NULL'
+  const nextHomeSeq = db
+    .prepare(`UPDATE households SET seq = seq + 1 WHERE id IN (${homes})`)
+    .bind(recipeId)
+  return [
+    nextHomeSeq,
+    db
+      .prepare(
+        `INSERT INTO household_versions (household_id, version_id, recipe_id, seq)
+         SELECT h.id, ?2, ?1, h.seq FROM households h WHERE h.id IN (${homes})`,
+      )
+      .bind(recipeId, versionId),
+    nextHomeSeq,
+    db
+      .prepare(
+        `UPDATE household_recipes SET seq = (SELECT seq FROM households WHERE id = household_id)
+         WHERE recipe_id = ?1 AND removed_at IS NULL`,
+      )
+      .bind(recipeId),
+  ]
+}
+
+/** The others see it as it is now. What it was before stays with its owner. */
+const putInCookbook = (db: D1Database, userId: string, recipeId: string) => {
+  const nextHomeSeq = db
+    .prepare(`UPDATE households SET seq = seq + 1 WHERE id = ${homeOf('?1')}`)
+    .bind(userId)
+  const mine = `FROM recipes r JOIN households h ON h.id = ${homeOf('?1')}
+                WHERE r.id = ?2 AND r.user_id = ?1 AND r.deleted_at IS NULL`
+  return [
+    nextHomeSeq,
+    db
+      .prepare(
+        `INSERT INTO household_versions (household_id, version_id, recipe_id, seq)
+         SELECT h.id, r.version_id, r.id, h.seq ${mine}
+         ON CONFLICT (household_id, version_id) DO UPDATE SET seq = excluded.seq`,
+      )
+      .bind(userId, recipeId),
+    nextHomeSeq,
+    db
+      .prepare(
+        `INSERT INTO household_recipes (household_id, recipe_id, seq) SELECT h.id, r.id, h.seq ${mine}
+         ON CONFLICT (household_id, recipe_id) DO UPDATE SET removed_at = NULL, seq = excluded.seq`,
+      )
+      .bind(userId, recipeId),
+  ]
+}
+
+const takeOutOfCookbook = (db: D1Database, userId: string, recipeId: string, now: number) => [
+  db.prepare(`UPDATE households SET seq = seq + 1 WHERE id = ${homeOf('?')}`).bind(userId),
+  db
+    .prepare(
+      `UPDATE household_recipes SET removed_at = ?3, seq = (SELECT seq FROM households WHERE id = household_id)
+       WHERE household_id = ${homeOf('?1')} AND recipe_id = ?2 AND removed_at IS NULL
+         AND EXISTS (SELECT 1 FROM recipes WHERE id = ?2 AND user_id = ?1)`,
+    )
+    .bind(userId, recipeId, now),
+]
 
 /** Gives a repeated request the answer its first attempt got: a version was current if it is, or was built upon. */
 async function wasCurrent(db: D1Database, userId: string, versionId: string): Promise<boolean> {
   const row = await db
     .prepare(
       `SELECT 1 FROM recipe_versions v JOIN recipes r ON r.id = v.recipe_id
-       WHERE v.id = ?1 AND v.user_id = ?2
+       WHERE v.id = ?1 AND COALESCE(v.author_id, v.user_id) = ?2
          AND (r.version_id = v.id
               OR EXISTS (SELECT 1 FROM recipe_versions n WHERE n.recipe_id = v.recipe_id AND n.parent_id = v.id))`,
     )
@@ -284,11 +411,13 @@ async function forkSource(
   return row ? { ...source, userId: row.user_id } : null
 }
 
-type Row = Record<string, string | number | null> & { seq: number }
+export type Row = Record<string, string | number | null> & { seq: number }
 
 const TABLES = {
-  version: `SELECT id, recipe_id, parent_id, schema, content, reason, created_at, seq FROM recipe_versions`,
-  recipe: `SELECT id, version_id, forked_recipe_id, forked_version_id, created_at, updated_at, deleted_at, seq,
+  version: `SELECT id, recipe_id, parent_id, schema, content, reason, created_at, seq, author_id,
+              (SELECT name FROM household_members WHERE household_members.user_id = author_id
+               ORDER BY joined_at DESC LIMIT 1) AS author_name FROM recipe_versions`,
+  recipe: `SELECT id, version_id, forked_recipe_id, forked_version_id, copied_from, created_at, updated_at, deleted_at, seq,
              (SELECT name FROM users WHERE id = recipes.forked_user_id) AS forked_name FROM recipes`,
   meal: `SELECT id, photo_id, schema, content, updated_at, deleted_at, seq FROM meals`,
   entry: `SELECT id, type, schema, content, updated_at, deleted_at, seq FROM entries`,
@@ -329,12 +458,15 @@ syncRoutes.get('/pull', async (c) => {
   })
 })
 
-function toItem(row: Row) {
+export function toItem(row: Row) {
   const item: Record<string, unknown> = {}
   for (const [column, value] of Object.entries(row)) {
     if (column === 'seq') continue
     const key = column.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
-    item[key] = column === 'content' && typeof value === 'string' ? JSON.parse(value) : value
+    item[key] =
+      (column === 'content' || column === 'crop') && typeof value === 'string'
+        ? JSON.parse(value)
+        : value
   }
   return item
 }
