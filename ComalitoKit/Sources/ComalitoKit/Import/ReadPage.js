@@ -59,21 +59,51 @@ async function readPage() {
   const video = tiktok();
   const reel = instagram();
   const youtube = window.ytInitialPlayerResponse;
+  const details = youtube && youtube.videoDetails;
   const caption =
     (video && video.desc) ||
-    (reel && reel.caption && reel.caption.text) || (youtube && youtube.videoDetails && youtube.videoDetails.shortDescription);
+    (reel && reel.caption && reel.caption.text) || (details && `${details.title}\n${details.shortDescription}`);
+
+  // Turns the subtitles on, as anyone can, and waits for them. The video doesn't play. Safari can't listen in on that,
+  // so there the app opens the page once more.
+  const youtubeSubtitles = async () => {
+    const list = youtube.captions && youtube.captions.playerCaptionsTracklistRenderer;
+    const tracks = (list && list.captionTracks) || [];
+    if (!tracks.length || window.comalSubtitles === undefined) return "";
+    // Written by a person, in the language that is spoken. The others are translations.
+    const heard = tracks.find((track) => track.kind === "asr");
+    const written = tracks.filter((track) => track.kind !== "asr");
+    const best = (heard ? written.find((track) => track.languageCode === heard.languageCode) : written[0]) || heard;
+    const end = Date.now() + 10000;
+    let asked = 0;
+    while (!window.comalSubtitles && Date.now() < end) {
+      const player = document.getElementById("movie_player");
+      if (player && player.setOption && Date.now() - asked > 1500) {
+        asked = Date.now();
+        try {
+          player.loadModule("captions");
+          player.setOption("captions", "track", { languageCode: best.languageCode, kind: best.kind });
+        } catch {}
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    if (!window.comalSubtitles) return "";
+    return (JSON.parse(window.comalSubtitles).events || [])
+      .map((event) => (event.segs || []).map((part) => part.utf8).join(""))
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 20000);
+  };
 
   // Subtitles hold what was said. Without them there is still the caption.
   const subtitles = async () => {
+    if (youtube) return youtubeSubtitles();
     let address;
     if (video && video.video && Array.isArray(video.video.subtitleInfos)) {
       const all = video.video.subtitleInfos.filter((info) => info.Format === "webvtt" && info.Url);
       const best = all.find((info) => info.Source === "ASR") || all[0];
       address = best && best.Url;
-    } else if (youtube && youtube.captions) {
-      const tracks = youtube.captions.playerCaptionsTracklistRenderer.captionTracks || [];
-      const best = tracks.find((track) => track.kind !== "asr") || tracks[0];
-      address = best && `${best.baseUrl}&fmt=vtt`;
     }
     if (!address) return "";
     const reply = await fetch(address, { signal: AbortSignal.timeout(6000) });
@@ -99,7 +129,8 @@ async function readPage() {
     caption: (caption || "").slice(0, 20000),
     spoken,
     video: file(reel) || null,
-    about: (meta("og:description") || meta("description")).slice(0, 20000),
+    // YouTube describes itself when a video has no description.
+    about: details ? "" : (meta("og:description") || meta("description")).slice(0, 20000),
     data: all('script[type="application/ld+json"]')
       .map((element) => element.textContent)
       .filter((json) => json.includes("Recipe"))

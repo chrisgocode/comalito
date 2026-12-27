@@ -13,19 +13,42 @@ import WebKit
     private let web: WKWebView
     private var loaded: CheckedContinuation<Void, any Error>?
 
-    private override init() {
+    private init(for url: URL) {
         let configuration = WKWebViewConfiguration()
         // Leaves no cookies or history behind.
         configuration.websiteDataStore = .nonPersistent()
         configuration.mediaTypesRequiringUserActionForPlayback = .all
-        configuration.defaultWebpagePreferences.preferredContentMode = .mobile
+        // Instagram's page for phones leaves the video out.
+        let isInstagram = RecipeSource.site(of: url) == "instagram.com"
+        configuration.defaultWebpagePreferences.preferredContentMode = isInstagram ? .desktop : .mobile
+        #if os(iOS)
+            configuration.allowsInlineMediaPlayback = true
+        #endif
+        let listener = WKUserScript(source: Self.listener, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        configuration.userContentController.addUserScript(listener)
         web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: configuration)
         super.init()
         web.navigationDelegate = self
     }
 
+    /// YouTube gives a video's subtitles to its own player only. This keeps what the player gets, for `ReadPage.js`.
+    private static let listener = """
+        if (/(^|\\.)youtube\\.com$/.test(location.hostname)) {
+          window.comalSubtitles = "";
+          const open = XMLHttpRequest.prototype.open;
+          XMLHttpRequest.prototype.open = function (method, address) {
+            if (String(address).includes("/api/timedtext")) {
+              this.addEventListener("load", () => {
+                if (typeof this.response === "string") window.comalSubtitles = this.response || window.comalSubtitles;
+              });
+            }
+            return open.apply(this, arguments);
+          };
+        }
+        """
+
     static func read(_ url: URL) async throws -> RecipePage {
-        let loader = PageLoader()
+        let loader = PageLoader(for: url)
         defer { loader.web.stopLoading() }
         try await loader.open(url)
         // Some pages write their text a moment after they load. A page that is only a check for robots moves on.
@@ -45,7 +68,7 @@ import WebKit
 
     /// Where a page leads to on its own site.
     static func links(on url: URL) async throws -> [RecipePage.PageLink] {
-        let loader = PageLoader()
+        let loader = PageLoader(for: url)
         defer { loader.web.stopLoading() }
         try await loader.open(url)
         let script = "\(RecipePage.script)\nreturn JSON.stringify(readLinks())"

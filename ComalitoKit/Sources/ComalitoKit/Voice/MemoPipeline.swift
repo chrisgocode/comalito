@@ -295,7 +295,15 @@ import Observation
         case .link:
             guard let url = source.url else { return set(.cannotOpen, on: id) }
             var page = source.page
-            if page.map({ $0.recipe(from: url) == nil && $0.words.count < 80 }) ?? true {
+            if let shared = page {
+                // Safari can't pass on what is said in a video. If the page doesn't open here, its caption may still do.
+                let isMissingWords =
+                    shared.words.count < 80 || (shared.spoken.isEmpty && RecipePage.isVideoSite(shared.url))
+                if shared.recipe(from: url) == nil, isMissingWords {
+                    page =
+                        shared.words.count < 80 ? try await models.open(url) : (try? await models.open(url)) ?? shared
+                }
+            } else {
                 page = try await models.open(url)
             }
             guard let page else { return set(.cannotOpen, on: id) }
