@@ -189,6 +189,18 @@ public struct GroceryLine: Hashable, Identifiable, Sendable {
         return items.compactMap(\.recipeTitle).filter { seen.insert($0).inserted }
     }
 
+    /// What the line said before somebody else changed it, and who did.
+    public var before: (amount: String, by: UUID)? {
+        guard let by = items.last(where: { $0.home?.amountBefore != nil })?.home?.changedBy else { return nil }
+        let old = items.map { item in
+            var item = item
+            if let amount = item.home?.amountBefore { item.amount = amount }
+            return item
+        }
+        guard let line = Self.lines(old).first, line.amount != amount else { return nil }
+        return (line.amount, by)
+    }
+
     /// In the order things were added. What is on the list stays as it was written; only the lines are put together,
     /// every time, so a better `FoodTable` also helps old lists.
     public static func lines(_ groceries: [Grocery]) -> [GroceryLine] {

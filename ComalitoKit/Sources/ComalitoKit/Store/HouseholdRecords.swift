@@ -48,6 +48,7 @@ import SwiftData
     private var cropData: Data?
     public internal(set) var title: String
     public internal(set) var cookedAt: Date
+    private var rimName = Rim.steel.rawValue
 
     init(id: UUID, userID: UUID, recipeID: UUID, title: String, cookedAt: Date) {
         self.id = id
@@ -60,5 +61,11 @@ import SwiftData
     public internal(set) var crop: PhotoCrop? {
         get { cropData.flatMap { JSON.decode(PhotoCrop.self, from: $0) } }
         set { cropData = newValue.map { JSON.encode($0) } }
+    }
+
+    /// The colour of the recipe's plates.
+    public internal(set) var rim: Rim {
+        get { Rim(rawValue: rimName) ?? .steel }
+        set { rimName = newValue.rawValue }
     }
 }

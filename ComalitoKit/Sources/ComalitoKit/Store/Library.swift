@@ -39,17 +39,36 @@ import SwiftData
     // MARK: - Recipes
 
     /// Saves an edit, or a new recipe when `id` is new. Returns the new version's ID, or nothing if it changed nothing.
+    ///
+    /// `start` is the version an editor began with. If somebody else's change arrived since, both are put together.
     @discardableResult
     public func saveRecipe(
         _ id: UUID,
         _ content: RecipeContent,
         reason: String? = nil,
+        editedFrom start: UUID? = nil,
         forkedFrom source: ForkSource? = nil,
-        memo: UUID? = nil
+        memo: UUID? = nil,
+        goesHome: Bool = true
     ) throws -> UUID? {
-        let content = content.tidied()
+        var content = content.tidied()
         let now = Date.now
         let existing = recipe(id)
+        // It left this phone while it was being edited, so the edit is this person's own recipe.
+        if let existing, !existing.isMine, existing.deletedAt != nil {
+            return try saveRecipe(UUID(), content, reason: reason, goesHome: false)
+        }
+        var questions: [RecipeMerge.Question] = []
+        if let existing, let start, start != existing.versionID, let base = version(start) {
+            let merge = RecipeMerge(base: base.content, mine: content, theirs: existing.content)
+            (content, questions) = (merge.content.tidied(), merge.questions)
+        }
+        if let existing, !existing.isReadOnly, !questions.isEmpty {
+            // The new answers replace older ones about the same lines.
+            existing.questions =
+                existing.questions.filter { old in !questions.contains { $0.id == old.id } } + questions
+            if existing.content == content { try commit() }
+        }
         if let existing, existing.isReadOnly || existing.content == content { return nil }
 
         let version = VersionRecord(
@@ -77,7 +96,7 @@ import SwiftData
             context.insert(record)
         }
         queue(save: version, of: record)
-        if existing == nil, household?.takesNewRecipes == true { putAtHome(record, true) }
+        if existing == nil, goesHome, household?.takesNewRecipes == true { putAtHome(record, true) }
         try commit()
         return version.id
     }
@@ -254,6 +273,7 @@ import SwiftData
     public func deleteMeal(_ id: UUID) throws {
         guard let meal = meal(id), meal.deletedAt == nil else { return }
         meal.deletedAt = .now
+        unmarkCooked(meal)
         let change = Wire.DeleteMeal(id: UUID(), mealId: id)
         queue(change, id: change.id, recordID: id, isRecipe: false)
         try commit()
@@ -484,6 +504,8 @@ import SwiftData
     /// Moves everything from another library into this one, files included, then empties it.
     /// Used for recipes made before signing in, and to keep recipes on the phone after deleting an account.
     public func absorb(_ other: Library) throws {
+        // What others at home own can't come along under its own ID, so this makes copies first.
+        try other.keepCopiesOfOthers()
         let files = FileManager.default
         for name in ["photos", "memos"] {
             let source = other.folder.appending(path: name)
@@ -493,8 +515,6 @@ import SwiftData
                 if !files.fileExists(atPath: target.path) { try files.copyItem(at: file, to: target) }
             }
         }
-        // What others at home own can't come along under its own ID, so this makes copies first.
-        try other.keepCopiesOfOthers()
         for old in other.fetch(FetchDescriptor<VersionRecord>()) where version(old.id) == nil {
             let copy = VersionRecord(
                 id: old.id,

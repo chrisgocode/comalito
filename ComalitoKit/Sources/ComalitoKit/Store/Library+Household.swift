@@ -25,7 +25,22 @@ extension Library {
         return name.map { .person($0) } ?? .someoneWhoLeft
     }
 
+    /// What to call them on screen: their name at home, or that they left. Nothing for this person.
+    public func name(of id: UUID?) -> String? {
+        guard let id, id != me else { return nil }
+        return person(id)?.name
+    }
+
     // MARK: - Our cookbook
+
+    /// Who changed a recipe since this person last opened it, and when.
+    public func news(of recipe: RecipeRecord) -> (name: String, date: Date)? {
+        guard recipe.isAtHome, recipe.updatedAt > recipe.openedAt, let version = version(recipe.versionID),
+            version.parentID != nil, version.createdAt > recipe.openedAt,
+            case .person(let name)? = author(of: version, in: recipe)
+        else { return nil }
+        return (name, version.createdAt)
+    }
 
     /// Puts their own recipes in the cookbook, or takes them out.
     public func setAtHome(_ ids: [UUID], _ isAtHome: Bool) throws {
@@ -51,7 +66,8 @@ extension Library {
     public func keepCopy(of id: UUID) throws -> UUID? {
         guard let original = recipe(id), !original.isMine else { return nil }
         let copy = UUID()
-        try saveRecipe(copy, original.content)
+        // Only theirs: whoever made it decides about the cookbook.
+        try saveRecipe(copy, original.content, goesHome: false)
         guard !original.isAtHome, let record = recipe(copy) else { return copy }
         replace(id, with: record)
         try commit()
@@ -64,9 +80,10 @@ extension Library {
         for original in fetch(FetchDescriptor<RecipeRecord>(predicate: #Predicate { $0.ownerID != nil }))
         where original.deletedAt == nil {
             let copy = UUID()
-            try saveRecipe(copy, original.content)
+            try saveRecipe(copy, original.content, goesHome: false)
             if let record = recipe(copy) { replace(original.id, with: record) }
         }
+        for plate in fetch(FetchDescriptor<PlateRecord>()) { erase(plate) }
         try settleHome()
     }
 
@@ -146,9 +163,12 @@ extension Library {
         if existing == nil {
             context.insert(record)
             record.isNewAtHome = marksNew && owner != me
+            // At the top of the list, where it gets noticed.
+            if record.isNewAtHome { record.openedAt = .now }
         }
         // Their own arrives in their own stream as well, with everything else about it.
         record.ownerID = owner == me ? nil : owner
+        if owner != me { record.deletedAt = nil }
         // Taking it out here is still on its way.
         if !isWaitingToSend(record.id) || record.isAtHome { record.isAtHome = true }
         record.leftHomeAt = nil
@@ -161,7 +181,7 @@ extension Library {
         let id = item.id
         let existing = first(FetchDescriptor<PlateRecord>(predicate: #Predicate { $0.id == id }))
         guard item.removedAt == nil else {
-            if let existing { context.delete(existing) }
+            if let existing { erase(existing) }
             return
         }
         // Their own meals are here already, with stars and notes.
@@ -178,10 +198,29 @@ extension Library {
         if existing == nil { context.insert(record) }
         record.userID = item.userId
         record.recipeID = item.recipeId
+        if record.photoID != item.photoId { erasePhoto(of: record) }
         record.photoID = item.photoId
         record.crop = item.crop
         record.title = item.title
         record.cookedAt = Date(milliseconds: item.cookedAt)
+        if existing == nil, let recipe = recipe(item.recipeId) { record.rim = recipe.content.rim }
+    }
+
+    /// Whose photo it is, when it isn't this person's own.
+    func plate(withPhoto id: UUID) -> PlateRecord? {
+        let id: UUID? = id
+        return first(FetchDescriptor<PlateRecord>(predicate: #Predicate { $0.photoID == id }))
+    }
+
+    /// What somebody doesn't show any more isn't kept here either.
+    private func erase(_ plate: PlateRecord) {
+        erasePhoto(of: plate)
+        context.delete(plate)
+    }
+
+    private func erasePhoto(of plate: PlateRecord) {
+        guard let photo = plate.photoID else { return }
+        for size in PhotoSize.allCases { try? FileManager.default.removeItem(at: photoURL(photo, size)) }
     }
 
     // MARK: - Leaving
@@ -259,16 +298,15 @@ extension Library {
             context.delete(plan)
         }
         for person in fetch(FetchDescriptor<PersonRecord>()) { context.delete(person) }
-        for plate in fetch(FetchDescriptor<PlateRecord>()) { context.delete(plate) }
+        for plate in fetch(FetchDescriptor<PlateRecord>()) { erase(plate) }
         if let household { context.delete(household) }
     }
 
+    /// Hides it now. It is erased the next time the app starts, because a screen may still be showing it.
     private func forget(_ recipe: RecipeRecord) {
-        let id = recipe.id
-        for version in fetch(FetchDescriptor<VersionRecord>(predicate: #Predicate { $0.recipeID == id })) {
-            context.delete(version)
-        }
-        context.delete(recipe)
+        recipe.deletedAt = .distantPast
+        recipe.replacedByID = nil
+        recipe.isNewAtHome = false
     }
 }
 

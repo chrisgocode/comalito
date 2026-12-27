@@ -151,7 +151,15 @@ import Observation
     public func photo(_ id: UUID, _ size: Library.PhotoSize) async -> Data? {
         let file = library.photoURL(id, size)
         if let data = await Self.read(file) { return data }
-        guard account != nil, let data = try? await api.data("/v1/photos/\(id)/\(size.rawValue)") else { return nil }
+        guard account != nil else { return nil }
+        let plate = library.plate(withPhoto: id)?.id
+        let loaded =
+            if let plate { try? await api.platePhoto(plate, size) } else {
+                try? await api.data("/v1/photos/\(id)/\(size.rawValue)")
+            }
+        guard let data = loaded else { return nil }
+        // Somebody at home stopped showing it while it loaded.
+        guard plate == nil || library.plate(withPhoto: id) != nil else { return nil }
         // Only a copy: if it can't be stored it is fetched again.
         try? data.write(to: file, options: .atomic)
         return data

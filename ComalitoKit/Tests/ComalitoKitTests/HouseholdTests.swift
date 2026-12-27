@@ -92,3 +92,34 @@ import Testing
         #expect(Shopping(ticked(by: me, minutesAgo: [3, 2, 1], from: now), me: me, now: now) == nil)
     }
 }
+
+@MainActor @Suite struct LongEditTests {
+    @Test func `somebody else's change isn't undone by an editor that was already open`() throws {
+        let library = try temporaryLibrary()
+        let (id, garlic, rice) = (UUID(), UUID(), UUID())
+        func recipe(garlic amount: String, rice cups: String) -> RecipeContent {
+            RecipeContent(
+                title: "Arroz",
+                ingredients: [
+                    Ingredient(id: garlic, amount: amount, name: "garlic"),
+                    Ingredient(id: rice, amount: cups, name: "rice"),
+                ]
+            )
+        }
+        let start = try library.saveRecipe(id, recipe(garlic: "4", rice: "2 cups"))
+        try library.saveRecipe(id, recipe(garlic: "6", rice: "2 cups"))
+
+        // Another line: both stay, and nobody is asked.
+        try library.saveRecipe(id, recipe(garlic: "4", rice: "3 cups"), editedFrom: start)
+        #expect(library.recipe(id)?.content == recipe(garlic: "6", rice: "3 cups"))
+        #expect(library.recipe(id)?.questions == [])
+
+        // The same line: the one that was there stays until it is answered.
+        try library.saveRecipe(id, recipe(garlic: "5", rice: "2 cups"), editedFrom: start)
+        let question = try #require(library.recipe(id)?.questions.first)
+        #expect(library.recipe(id)?.content == recipe(garlic: "6", rice: "3 cups"))
+        try library.answer(question, in: id, useMine: true)
+        #expect(library.recipe(id)?.content == recipe(garlic: "5", rice: "3 cups"))
+        #expect(library.recipe(id)?.questions == [])
+    }
+}

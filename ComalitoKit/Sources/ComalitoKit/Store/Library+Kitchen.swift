@@ -152,6 +152,18 @@ extension Library {
         }
     }
 
+    /// The meal is gone, so the week doesn't say it was cooked.
+    func unmarkCooked(_ meal: MealRecord) {
+        let day = Day(meal.cookedAt).text
+        for record in fetch(FetchDescriptor<PlanRecord>(predicate: #Predicate { $0.dayText == day && $0.isShared }))
+        where record.deletedAt == nil && record.cookedByID != nil && record.cookedByID == me
+            && record.schema <= SyncSchema.current && record.recipeID == meal.recipeID
+        {
+            record.cookedByID = nil
+            touch(record)
+        }
+    }
+
     /// What was put on the list for it stays there: it may be half bought.
     public func removePlan(_ id: UUID) throws {
         delete(plan(id))
