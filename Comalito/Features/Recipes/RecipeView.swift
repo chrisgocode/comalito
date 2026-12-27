@@ -146,6 +146,14 @@ struct RecipeView: View {
                     .frame(minHeight: 44).contentShape(.rect)
             }
             .foregroundStyle(Color.ink)
+            // The recipe came from the cook's own site, and this led there. Known only on this iPhone.
+            if let start = memo?.source?.url, start != page, let place = RecipeSource.site(of: start), place != site {
+                Link(destination: start) {
+                    Label("Found on \(place)", systemImage: "play.rectangle").type(.supporting)
+                        .frame(minHeight: 44).contentShape(.rect)
+                }
+                .foregroundStyle(Color.ink)
+            }
         }
     }
 

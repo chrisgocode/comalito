@@ -42,7 +42,7 @@ extension MemoRecord {
         switch source?.kind {
         case nil: "Comal didn’t hear ingredients or steps. Move the phone closer and talk again, or type the recipe."
         case .link:
-            "Comal found no ingredients or steps in its words. If they’re only in the video, save the video and share that with Comal, or share a screenshot."
+            "Comal found no ingredients or steps in its words, or in a video or site it could get to. You can share a screenshot of the recipe, or save the video and share that."
         case .photo:
             "Comal couldn’t read ingredients or steps. Try again closer, flat and in good light, or type the recipe."
         case .video: "Comal didn’t hear or see ingredients or steps in it. You can watch it and type the recipe."

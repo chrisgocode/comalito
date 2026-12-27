@@ -106,6 +106,7 @@ extension MemoPipeline.Work {
             String(localized: "Getting ready, \(part.formatted(.percent.precision(.fractionLength(0))))")
         case .listening: String(localized: "Listening, \(heardUpTo.clock) of \(length.clock)")
         case .reading: String(localized: "Reading")
+        case .watching: String(localized: "Watching the video")
         case .writing where lines == 0: String(localized: "Writing the recipe")
         case .writing where lines == 1: String(localized: "Writing, 1 line so far")
         case .writing: String(localized: "Writing, \(lines) lines so far")

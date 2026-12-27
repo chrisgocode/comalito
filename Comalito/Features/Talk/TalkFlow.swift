@@ -268,26 +268,10 @@ private struct MemoView: View {
     }
 
     private func nothingHeard(_ memo: MemoRecord) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Message(title: memo.nothingFound, text: memo.nothingFoundAdvice) {}
-            if let words = memo.transcript?.text, !words.isEmpty {
-                Text("“\(words)”").type(.transcript).foregroundStyle(Color.secondaryInk).lineLimit(6)
-            }
-            if memo.hasSound {
-                HearButton(
-                    text: String(localized: "Hear the recording,"),
-                    time: memo.duration,
-                    url: model.library.memoURL(id)
-                )
-            }
-            if memo.isRecording {
-                Button("Type", systemImage: "keyboard") { isTyping = true }.buttonStyle(.secondaryFill)
-            } else {
-                PageLink(source: memo.source).buttonStyle(.secondaryFill)
-            }
+        ScrollView {
+            nothingHeardWords(memo)
         }
-        .padding(Space.margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Stove(heat: .off) {
                 Group {
@@ -303,6 +287,36 @@ private struct MemoView: View {
             }
         }
         .toolbar { ToolbarItem(placement: .cancellationAction) { DeleteMemoButton(id: id) } }
+    }
+
+    private func nothingHeardWords(_ memo: MemoRecord) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Message(title: memo.nothingFound, text: memo.nothingFoundAdvice) {}
+            if memo.source?.kind == .link {
+                HStack(spacing: 8) {
+                    PageLink(source: memo.source)
+                    Button("Try again") { model.write(id) }
+                }
+                .buttonStyle(.secondaryFill)
+            }
+            if let words = memo.transcript?.text, !words.isEmpty {
+                // All of them, so it is clear what Comal had to go on.
+                Text("“\(words.trimmingCharacters(in: .whitespacesAndNewlines))”")
+                    .type(.body).foregroundStyle(Color.secondaryInk)
+            }
+            if memo.hasSound {
+                HearButton(
+                    text: String(localized: "Hear the recording,"),
+                    time: memo.duration,
+                    url: model.library.memoURL(id)
+                )
+            }
+            if memo.isRecording {
+                Button("Type", systemImage: "keyboard") { isTyping = true }.buttonStyle(.secondaryFill)
+            }
+        }
+        .padding(Space.margin)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private var writeYourself: some View {
