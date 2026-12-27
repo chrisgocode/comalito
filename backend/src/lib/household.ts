@@ -117,8 +117,8 @@ export const moveEntriesIn = (db: D1Database, userId: string, household: string)
 type Scope = { meal: string } | { user: string } | { recipe: string }
 
 /**
- * Decides what a household sees of somebody's meals: dishes from the cookbook, cooked since they joined, unless they
- * chose not to show them. The only place that decides it, so every caller ends with the same plates.
+ * Decides which plates a household sees on its recipes: dishes from the cookbook, cooked since the person joined. What
+ * they chose for that one meal counts first, then whether they show plates at all. The only place that decides it, so every caller ends with the same plates.
  */
 export function refreshPlates(db: D1Database, home: string, bound: string, scope: Scope) {
   const [mine, theirs, id] =
@@ -131,8 +131,9 @@ export function refreshPlates(db: D1Database, home: string, bound: string, scope
     FROM household_members p JOIN meals m ON m.user_id = p.user_id
       JOIN household_recipes r ON r.household_id = p.household_id AND r.removed_at IS NULL
         AND r.recipe_id = m.content ->> '$.recipeId'
-    WHERE p.household_id = ${home} AND p.left_at IS NULL AND p.shows_plates = 1 AND m.deleted_at IS NULL
-      AND m.content ->> '$.hidden' IS NOT 1 AND m.content ->> '$.cookedAt' >= p.joined_at`
+    WHERE p.household_id = ${home} AND p.left_at IS NULL AND m.deleted_at IS NULL
+      AND CASE WHEN m.content ->> '$.audience' IS NULL THEN p.shows_plates = 1 AND m.content ->> '$.hidden' IS NOT 1
+          ELSE m.content ->> '$.audience' <> 'me' END AND m.content ->> '$.cookedAt' >= p.joined_at`
   const catchUpHere = db
     .prepare(
       `UPDATE households SET seq = MAX(seq, (SELECT COALESCE(MAX(seq), 0) FROM household_plates

@@ -1,8 +1,9 @@
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../env'
 import { alertOperator } from '../lib/alert'
 import { ApiError, notFound } from '../lib/errors'
+import { findPost, SELECT_REPLY_AUTHOR } from '../lib/posts'
 import { body, param, query } from '../lib/request'
 import { reportReason, uuid } from '../lib/schemas'
 import { IS_PUBLIC, notBlocked } from '../lib/visibility'
@@ -71,6 +72,20 @@ peopleRoutes.get('/people/following', async (c) => {
   const { results } = await c.env.DB.prepare(
     `${SELECT_PERSON} AND u.id IN (SELECT followed_id FROM follows WHERE user_id = ?1)
      ORDER BY u.name COLLATE NOCASE LIMIT 1000`,
+  )
+    .bind(c.get('userId'))
+    .all<PersonRow>()
+  return c.json({ people: results.map(toPerson) })
+})
+
+/** Anyone can follow somebody with a handle, so people can see who does. Not everybody who follows has a name. */
+peopleRoutes.get('/people/followers', async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT u.id, u.name, u.handle,
+            EXISTS (SELECT 1 FROM follows b WHERE b.user_id = ?1 AND b.followed_id = u.id) AS following
+     FROM follows f JOIN users u ON u.id = f.user_id
+     WHERE f.followed_id = ?1 AND u.status = 'active' AND ${notBlocked('?1', 'u.id')}
+     ORDER BY u.name IS NULL, u.name COLLATE NOCASE LIMIT 1000`,
   )
     .bind(c.get('userId'))
     .all<PersonRow>()
@@ -165,15 +180,25 @@ peopleRoutes.delete('/people/:id/block', async (c) => {
   return c.body(null, 204)
 })
 
-/** Reports a person, or one of their public recipes. The author is never told. */
+/** Reports a person, one of their recipes or meals, or a reply under a post (`mealId`, whichever kind it is). The author is never told. */
 peopleRoutes.post('/reports', async (c) => {
   const input = await body(
     c,
-    z.object({ userId: uuid, recipeId: uuid.nullish(), reason: reportReason }),
+    z.object({
+      userId: uuid,
+      recipeId: uuid.nullish(),
+      mealId: uuid.nullish(),
+      replyId: uuid.nullish(),
+      reason: reportReason,
+    }),
   )
   const reporter = c.get('userId')
   const db = c.env.DB
   const now = Date.now()
+  if (input.mealId) {
+    await reportPost(c, input.replyId ? 'reply' : 'meal', input.mealId, input)
+    return c.body(null, 204)
+  }
   const subject = input.recipeId
     ? await db
         .prepare(
@@ -210,3 +235,53 @@ peopleRoutes.post('/reports', async (c) => {
   }
   return c.body(null, 204)
 })
+
+async function reportPost(
+  c: Context<AppEnv>,
+  kind: 'meal' | 'reply',
+  postId: string,
+  input: { userId: string; replyId?: string | null | undefined; reason: string },
+) {
+  const db = c.env.DB
+  const reporter = c.get('userId')
+  const subject = kind === 'reply' ? (input.replyId as string) : postId
+  // Only what they can see, so nobody can hide something by guessing.
+  const post = await findPost(db, reporter, postId)
+  const owner =
+    kind === 'meal'
+      ? post?.kind === 'meal' && post.user_id
+      : post &&
+        (
+          await db
+            .prepare(SELECT_REPLY_AUTHOR)
+            .bind(reporter, postId, subject)
+            .first<{ user_id: string }>()
+        )?.user_id
+  if (owner !== input.userId || owner === reporter) throw notFound()
+  const now = Date.now()
+  const saved = await db
+    .prepare(
+      `INSERT INTO post_reports (subject_id, reporter_id, subject_user_id, kind, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    )
+    .bind(subject, reporter, owner, kind, input.reason, now)
+    .run()
+  if (saved.meta.changes === 0) return
+  const [table, id] = kind === 'meal' ? ['meal_posts', 'meal_id'] : ['replies', 'id']
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE ${table} SET hidden_at = ?1 WHERE ${id} = ?2 AND hidden_at IS NULL
+           AND (SELECT COUNT(*) FROM post_reports WHERE subject_id = ?2 AND resolved_at IS NULL) >= ?3`,
+      )
+      .bind(now, subject, REPORTS_TO_HIDE),
+    db.prepare('UPDATE users SET seq = seq + 1 WHERE id = ?').bind(owner),
+    db
+      .prepare(
+        `UPDATE meals SET seq = (SELECT seq FROM users WHERE id = user_id)
+         WHERE id = ? AND EXISTS (SELECT 1 FROM meal_posts WHERE meal_id = meals.id AND hidden_at = ?)`,
+      )
+      .bind(subject, now),
+  ])
+  c.executionCtx.waitUntil(alertOperator(c.env, `Report (${input.reason}): ${kind} ${subject}`))
+}

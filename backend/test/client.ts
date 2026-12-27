@@ -25,6 +25,8 @@ export class Phone {
   static async signIn(name: string = id().slice(0, 12)) {
     const response = await request('/v1/auth/dev', {
       method: 'POST',
+      // Everybody signs in from somewhere else, as in life, so the limit for one address stays out of the way.
+      headers: { 'cf-connecting-ip': id() },
       body: JSON.stringify({ name }),
     })
     expect(response.status).toBe(200)

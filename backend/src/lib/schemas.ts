@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /** The newest record layout this server understands. Raise it together with `SyncSchema.current` in ComalitoKit. */
-export const CURRENT_SCHEMA = 3
+export const CURRENT_SCHEMA = 4
 
 export const uuid = z.uuid().transform((id) => id.toLowerCase())
 const milliseconds = z.int().min(0)
@@ -49,6 +49,9 @@ export const mealContent = z.object({
   rim: z.string().max(20),
   /** Not shown at home, although the recipe is in the cookbook. Since schema 3. */
   hidden: z.boolean().nullish(),
+  /** Who sees it on their home page, and what is said there. Nothing: it is from before there was one. Since schema 4. */
+  audience: z.enum(['me', 'home', 'followers']).nullish(),
+  caption: z.string().max(300).nullish(),
 })
 
 export const groceryContent = z.object({
