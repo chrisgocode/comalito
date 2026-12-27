@@ -186,6 +186,119 @@ import Testing
     }
 }
 
+/// A plain model makes these mistakes with real family recordings.
+@Suite struct MessyRecordingTests {
+    private func check(_ said: String, foods: [String] = [], steps: [String] = [], language: String = "es")
+        -> RecipeDraft
+    {
+        let written = WrittenRecipe(
+            ingredients: foods.map { .init(name: $0) },
+            steps: steps.map { .init(text: $0) }
+        )
+        return RecipeWriter.check(written, against: Transcript(text: said, language: language))
+    }
+
+    @Test func `the stove and the pots aren't ingredients`() {
+        let draft = check(
+            "Echas el espagueti en el sartén y le pones la mecha bien bajita",
+            foods: ["espagueti", "mecha", "sartén"]
+        )
+        #expect(draft.content.ingredients.map(\.name) == ["espagueti"])
+        let english = check(
+            "Melt butter in a hot pan on low heat",
+            foods: ["butter", "hot pan", "heat"],
+            language: "en"
+        )
+        #expect(english.content.ingredients.map(\.name) == ["butter"])
+    }
+
+    @Test func `drops foods and words nobody said`() {
+        let draft = check(
+            "Si está muy espeso le pones leche y un chorrito de aceite",
+            foods: ["Especias", "Leche", "Aceite vegetal"]
+        )
+        #expect(draft.content.ingredients.map(\.name) == ["leche", "aceite"])
+    }
+
+    @Test func `lists a food once, by its fullest name`() {
+        let draft = check(
+            "Una crema del vaquero. Echas la crema. Un tomate. Luego seis tomates verdes",
+            foods: ["crema", "crema del vaquero", "tomate", "tomates verdes"]
+        )
+        #expect(draft.content.ingredients.map(\.name) == ["crema del vaquero", "tomate", "tomates verdes"])
+    }
+
+    @Test func `an amount belongs to the food right after it`() {
+        let draft = check(
+            "En una cazuela derrites dos cucharadas de mantequilla con un cubito de caldo y una bolsita de sopa de pollo",
+            foods: ["mantequilla", "caldo", "pollo"]
+        )
+        #expect(draft.content.ingredients.map(\.amount) == ["2 cucharadas", "1 cubito", "algo"])
+    }
+
+    @Test(
+        arguments: [
+            ("Cocer la pasta durante 8 minutos a fuego medio.", "Cocer la pasta."),
+            ("Mover la pasta durante 5 minutos.", "Mover la pasta durante 5 minutos."),
+            ("Dejar la pasta a fuego bajo.", "Dejar la pasta a fuego bajo."),
+            ("Hornear la pasta a 180 °C.", "Hornear la pasta."),
+            ("Ya es todo.", nil),
+        ] as [(String, String?)]
+    )
+    func `removes times and heat nobody said`(step: String, kept: String?) {
+        let said = "Pones a cocer la pasta con media cebolla, la mueves cinco minutos y la dejas con la lumbre bajita"
+        #expect(check(said + ". La metes a hornear. Ya es todo", steps: [step]).content.steps.first?.text == kept)
+    }
+
+    @Test(
+        arguments: [
+            ("Eso es para como para cuatro personas", 4), ("It feeds about six people", 6), ("Rinde para 8", 8),
+            ("Calientas tres tortillas por persona", nil), ("Le pones dos tomates", nil),
+        ] as [(String, Int?)]
+    )
+    func `hears how many it serves`(said: String, servings: Int?) {
+        #expect(check(said).content.servings == servings)
+    }
+
+    @Test func `finds common foods the model forgot`() {
+        let steps = ["Derretir la mantequilla con sal.", "Echar el caldo de pollo."]
+        #expect(CommonFoods.missing(from: ["caldo de pollo"], in: steps, language: "es") == ["mantequilla", "sal"])
+        let pepper = CommonFoods.missing(from: ["red bell pepper"], in: ["Add salt and pepper."], language: "en")
+        #expect(Set(pepper) == ["salt", "pepper"])
+    }
+
+    @Test func `keeps what isn't in any step as a note`() {
+        let recipe = WrittenRecipe(ingredients: [.init(name: "rice")], steps: [.init(text: "Cook the rice.")])
+        let said = "Cook the rice. My mom always squeezes a lime on top. Ask your dad."
+        #expect(
+            CommonFoods.leftOut(of: recipe, from: said, language: "en") == "My mom always squeezes a lime on top."
+        )
+        let papa = CommonFoods.leftOut(of: recipe, from: "Ahí tiene tu papá.", language: "es")
+        #expect(papa.isEmpty)
+    }
+
+    @Test func `reads the lines of an answer`() {
+        #expect(
+            RecipeWriter.lines(in: "**Pasos:**\n1. Cortar\n- 2 papas\n\n  • Sal  ") == ["Cortar", "2 papas", "Sal"]
+        )
+    }
+
+    @Test func `notices when most of a recording is missing`() {
+        let part = """
+            Pones a cocer el espagueti con sal y aceite. Asas los chiles en el comal, los pelas y les quitas las \
+            semillas. En la licuadora echas el queso, la crema, los chiles, un ajo y un cubito de pollo. Si está espeso \
+            le pones leche. Lo mueles bien molido. Derrites la mantequilla en el sartén, echas la salsa y luego el \
+            espagueti arriba. Bajas la lumbre y lo dejas ahí un ratito hasta que esté.
+            """
+        #expect(RecipeWriter.leavesOutTooMuch(["Echas el espagueti arriba.", "Lo dejas ahí."], of: part))
+        let whole = [
+            "Cocer el espagueti con sal y aceite.", "Asar los chiles en el comal, pelarlos y quitar las semillas.",
+            "Licuar queso, crema, chiles, ajo, cubito de pollo y leche.", "Derretir mantequilla y echar la salsa.",
+        ]
+        #expect(!RecipeWriter.leavesOutTooMuch(whole, of: part))
+    }
+}
+
 @Suite struct DishNameTests {
     @Test(arguments: [
         // Said, title, foods, whether the title is a name the speaker gave it

@@ -89,6 +89,12 @@ struct SpokenIngredients {
                 // "a cup and a quarter of milk"
                 total += part.value
                 index += part.count
+            } else if unit == nil, index > start + used, SpokenNumber.read(keys[(index - start)...]) != nil {
+                // "in a pot melt two spoons of butter": the pot has its own "a".
+                return nil
+            } else if index + 1 <= mention, ["de", "del"].contains(tokens[index + 1].key) {
+                // "una bolsita de sopa de pollo" says nothing about how much chicken.
+                return nil
             } else if ["and", "y", "or", "o", "with", "con", "to", "a", "in", "en", "minutes", "minutos"].contains(
                 token.key
             ) {
@@ -111,7 +117,10 @@ struct SpokenIngredients {
     /// Where the food is named. The index is of its first word, so "long grain rice" starts at "long".
     private func mentions(of name: String) -> [Int] {
         let food = Self.food(name)
-        guard let head = Words.significant(in: food.joined(separator: " ")).last ?? food.last else { return [] }
+        let words = Words.significant(in: food.joined(separator: " "))
+        // "Chicken broth" is broth, and so is "caldo de pollo".
+        let isSpanish = food.contains("de") || food.contains("del")
+        guard let head = (isSpanish ? words.first : words.last) ?? food.last else { return [] }
         // "red bell pepper" is not a mention of "pepper".
         let longer = foods.filter { $0.count > food.count && $0.last == head && Set($0).isSuperset(of: food) }
         return tokens.indices.filter { tokens[$0].stem == head }.compactMap { index in
@@ -137,6 +146,7 @@ struct SpokenIngredients {
         "bunch",
         "pinch", "handful", "slice", "piece", "head", "stalk", "splash", "dash", "drizzle", "leaf", "leave",
         "taza", "cucharada", "cucharadita", "libra", "gramo", "litro", "lata", "paquete", "bolsa", "diente", "rama",
-        "ramita", "manojo", "pizca", "puno", "punado", "rebanada", "pedazo", "trozo", "hoja", "chorrito", "barra",
+        "ramita", "manojo", "pizca", "puno", "punado", "rebanada", "pedazo", "trozo", "hoja", "chorrito", "chorro",
+        "barra", "pieza", "piecita", "tacita", "cubito", "cubo", "poquito",
     ]
 }

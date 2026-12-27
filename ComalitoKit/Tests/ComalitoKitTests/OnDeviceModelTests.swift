@@ -62,6 +62,37 @@ struct OnDeviceModelTests {
         #expect(draft.content.steps.contains { $0.text.localizedCaseInsensitiveContains("cola") })
     }
 
+    /// The way people really explain things: shopping first, out of order, with other dishes and the stove in between.
+    @Test(.timeLimit(.minutes(5))) func `writes a messy recording in order`() async throws {
+        let said = """
+            Bueno, ahorita te digo, compras un cuarto de crema y un queso crema chiquito, de los que están \
+            ahí con los yogures, ahí están. Y compras tres chiles poblanos, de los grandes, y una bolsa de \
+            rigatoni. Eso alcanza como para seis personas, no hagas mucho. Primero pones a cocer el \
+            rigatoni con tantita sal y un chorrito de aceite para que no se te pegue. Ya que esté, lo \
+            escurres y ahí lo dejas. Mientras, en la licuadora echas el queso crema, echas la crema, pero \
+            antes de eso los chiles los asas en el comal, los pelas, les sacas las semillas y las venas, \
+            todo. Y ya van a la licuadora también, con un diente de ajo y un cubito de ese de pollo, del \
+            que tiene tu tía, no del otro. Si lo ves muy espeso le echas media taza de leche. Lo mueles \
+            bien, bien molidito. Luego en una cazuela derrites dos cucharadas de mantequilla y echas la \
+            salsa esa que moliste. La mueves unos cinco minutos. Y luego le echas el rigatoni arriba y le \
+            pones la mecha bien bajita, y ahí lo dejas unos diez minutos. El elote se lo pones al último, \
+            una lata. Y ya, el arroz ya sabes hacerlo tú. Ya es todo, ya quedó.
+            """
+        let draft = try await draft(from: Transcript(text: said, language: "es"))
+        show(draft)
+        let foods = draft.content.ingredients.map(\.name).joined(separator: ", ")
+        #expect(draft.content.servings == 6)
+        for food in ["rigatoni", "chiles poblanos", "ajo", "crema", "leche", "mantequilla", "elote"] {
+            #expect(foods.localizedCaseInsensitiveContains(food))
+        }
+        #expect(!foods.localizedCaseInsensitiveContains("mecha"))
+        let steps = draft.content.steps.map(\.text)
+        #expect((7...20).contains(steps.count))
+        let peeling = try #require(steps.firstIndex { $0.localizedCaseInsensitiveContains("pela") })
+        let butter = try #require(steps.firstIndex { $0.localizedCaseInsensitiveContains("mantequilla") })
+        #expect(peeling < butter)
+    }
+
     @Test(.timeLimit(.minutes(5))) func `writes the Spanish recording in Spanish`() async throws {
         let transcript = try await Transcriber.transcribe(recording("spanish"))
         print(transcript.text)

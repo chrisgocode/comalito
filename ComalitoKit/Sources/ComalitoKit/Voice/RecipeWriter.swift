@@ -43,15 +43,30 @@ public enum RecipeWriter {
                     var whole = WrittenRecipe()
                     var parts = split(resolved.text)
                     while !parts.isEmpty {
+                        try Task.checkCancellation()
                         let part = parts.removeFirst()
                         do {
-                            for try await partial in write(part, language: transcript.language) {
+                            var steps: [String] = []
+                            for try await lines in writeSteps(part, language: transcript.language) {
+                                steps = lines
                                 var soFar = whole
-                                soFar.append(partial.finishedLines)
+                                // The last line is still being written.
+                                soFar.steps += lines.dropLast().map { .init(text: $0) }
                                 continuation.yield(ids.apply(to: checker.check(soFar, finished: false)))
-                                try Task.checkCancellation()
-                                if partial.isComplete { whole.append(partial.recipe) }
                             }
+                            if leavesOutTooMuch(steps, of: part) { throw Unfinished.tooShort }
+                            whole.steps += steps.map { .init(text: $0) }
+                            continuation.yield(ids.apply(to: checker.check(whole, finished: false)))
+                            for try await foods in listFoods(in: steps, language: transcript.language) {
+                                whole.ingredients += foods.map { .init(name: $0) }
+                                continuation.yield(ids.apply(to: checker.check(whole, finished: false)))
+                            }
+                            whole.ingredients += CommonFoods.missing(
+                                from: whole.ingredients.map(\.name),
+                                in: steps,
+                                language: transcript.language
+                            )
+                            .map { .init(name: $0) }
                         } catch  where isAboutTheWords(error) {
                             log.notice(
                                 "Trying a part again in another way: \(String(reflecting: error), privacy: .public)"
@@ -59,10 +74,12 @@ public enum RecipeWriter {
                             if let halves = halve(part) {
                                 parts.insert(contentsOf: halves, at: 0)
                             } else {
-                                whole.append(try await writeCarefully(part, language: transcript.language, checker))
+                                // One sentence that the model won't touch stays as it was said.
+                                whole.steps.append(.init(text: part))
                             }
                         }
                     }
+                    whole.notes = CommonFoods.leftOut(of: whole, from: resolved.text, language: transcript.language)
                     var draft = checker.check(whole)
                     if !draft.isEmpty, draft.nameCheck != nil || draft.content.title.isEmpty {
                         let foods = draft.content.ingredients
@@ -124,7 +141,7 @@ public enum RecipeWriter {
             }
         }
         switch error as? LanguageModelSession.GenerationError {
-        case .guardrailViolation, .refusal, .exceededContextWindowSize, .decodingFailure: return true
+        case .guardrailViolation, .refusal, .exceededContextWindowSize: return true
         default: return false
         }
     }
@@ -132,47 +149,31 @@ public enum RecipeWriter {
     // MARK: - Model
 
     // The default guardrails refuse ordinary kitchen talk, such as "take off their tails, rinse them and put them in".
-    // These let it pass, but only when the model answers with text. Writing `Generated` keeps the default ones.
+    // These let it pass, but only when the model answers with plain text. So it never fills in a structure here:
+    // it writes lines, and `DraftChecker` reads amounts, times and servings from the words themselves.
     private static var model: SystemLanguageModel { SystemLanguageModel(guardrails: .permissiveContentTransformations) }
 
-    /// The model answered, but not with a whole recipe.
-    private enum Unfinished: Error { case stuck, cutOff }
+    /// The model answered, but not with everything.
+    private enum Unfinished: Error { case stuck, tooShort }
 
-    private struct Partial {
-        var recipe: WrittenRecipe
-        var isComplete: Bool
-
-        /// Leaves out the line that is still being written.
-        var finishedLines: WrittenRecipe {
-            guard !isComplete else { return recipe }
-            var finished = recipe
-            if recipe.steps.isEmpty {
-                finished.ingredients = Array(recipe.ingredients.dropLast())
-            } else {
-                finished.steps = Array(recipe.steps.dropLast())
-            }
-            finished.notes = ""
-            return finished
-        }
-    }
-
-    private static func write(_ text: String, language: String) -> AsyncThrowingStream<Partial, any Error> {
+    /// Yields all the steps so far, one per line.
+    private static func writeSteps(_ text: String, language: String) -> AsyncThrowingStream<[String], any Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let session = LanguageModelSession(model: model, instructions: instructions(language: language))
-                    let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 1800)
-                    let stream = session.streamResponse(to: text, generating: Generated.self, options: options)
-                    var last = WrittenRecipe()
-                    var isWhole = false
-                    for try await snapshot in stream {
-                        last = WrittenRecipe(snapshot.content)
-                        if last.isStuck { throw Unfinished.stuck }
-                        isWhole = snapshot.rawContent.isComplete
-                        continuation.yield(Partial(recipe: last, isComplete: false))
+                    let session = LanguageModelSession(model: model, instructions: Prompt(language).steps)
+                    let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 1500)
+                    var last: [String] = []
+                    for try await snapshot in session.streamResponse(to: text, options: options) {
+                        let lines = lines(in: snapshot.content)
+                        defer { last = lines }
+                        guard lines.count != last.count else { continue }
+                        // The model sometimes writes the same step until it runs out of room.
+                        let done = lines.dropLast().suffix(3)
+                        if done.count == 3, Set(done).count == 1 { throw Unfinished.stuck }
+                        continuation.yield(lines)
                     }
-                    guard isWhole else { throw Unfinished.cutOff }
-                    continuation.yield(Partial(recipe: last, isComplete: true))
+                    continuation.yield(last)
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
@@ -182,29 +183,45 @@ public enum RecipeWriter {
         }
     }
 
-    /// For one sentence that was refused. Rewords it neutrally first, and otherwise keeps it as it was said.
-    private static func writeCarefully(
-        _ sentence: String,
-        language: String,
-        _ checker: DraftChecker
-    ) async throws -> WrittenRecipe {
-        let name = name(of: language)
-        do {
-            let session = LanguageModelSession(
-                model: model,
-                instructions: """
-                    The user gives one sentence from someone explaining a recipe aloud. Rewrite it in \(name) as a \
-                    short, neutral instruction for a cookbook. Name each food instead of "it" or "them". Keep every \
-                    amount and time. Answer with the instruction only.
-                    """
-            )
-            let neutral = try await session.respond(to: sentence, options: .init(samplingMode: .greedy)).content
-            var recipe = WrittenRecipe()
-            for try await partial in write(neutral, language: language) { recipe = partial.recipe }
-            if !checker.check(recipe).isEmpty { return recipe }
-        } catch  where isAboutTheWords(error) {}
-        try Task.checkCancellation()
-        return WrittenRecipe(steps: [.init(text: sentence)])
+    /// Yields the foods of a few steps at a time. With more, the model forgets some.
+    private static func listFoods(in steps: [String], language: String) -> AsyncThrowingStream<[String], any Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                for start in stride(from: 0, to: steps.count, by: 5) {
+                    if Task.isCancelled { break }
+                    do {
+                        let session = LanguageModelSession(model: model, instructions: Prompt(language).foods)
+                        let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 200)
+                        let few = steps[start..<min(start + 5, steps.count)].joined(separator: "\n")
+                        continuation.yield(lines(in: try await session.respond(to: few, options: options).content))
+                    } catch  where isAboutTheWords(error) {
+                        log.notice("Couldn't list some foods: \(String(reflecting: error), privacy: .public)")
+                    } catch {
+                        return continuation.finish(throwing: error)
+                    }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// The lines of an answer, without numbers, bullets, bold or a heading.
+    static func lines(in answer: String) -> [String] {
+        answer.split(whereSeparator: \.isNewline).compactMap { line in
+            let text = line.replacing("**", with: "").replacing(/^\s*(?:[-–•*]+|\d+[.)])\s+/, with: "")
+                .trimmingCharacters(in: .whitespaces)
+            return text.isEmpty || text.hasSuffix(":") ? nil : text
+        }
+    }
+
+    /// Whether most of a longer part is missing from its steps. A weak model can skip to the end.
+    static func leavesOutTooMuch(_ steps: [String], of part: String) -> Bool {
+        guard part.split(separator: " ").count >= 60 else { return false }
+        let said = Set(Words.significant(in: part).filter { $0.count > 3 })
+        let written = Set(Words.significant(in: steps.joined(separator: " ")))
+        let kept = said.count { word in written.contains { Words.related($0, word) } }
+        return Double(kept) < 0.25 * Double(said.count)
     }
 
     /// Looks for the dish's name in the whole recording, since people often say it only at the end.
@@ -260,18 +277,6 @@ public enum RecipeWriter {
     }
 
     private static func name(of language: String) -> String { language.hasPrefix("es") ? "Spanish" : "English" }
-
-    private static func instructions(language: String) -> String {
-        let name = name(of: language)
-        return """
-            The user gives a speech-to-text transcript of someone explaining a recipe. Write it down as a recipe. \
-            Write every field in \(name), the language of the transcript; never translate. Use only what was said. \
-            List every food mentioned as an ingredient, including salt, oil, spices and garnishes, in order, \
-            but never pots, spoons or other tools. \
-            Keep the steps in the order they were said and keep the speaker's cues for heat, time and doneness. \
-            Start a new step for each thing to do, and leave out chatter such as "okay", "um" and "so".
-            """
-    }
 
     /// Two pieces that end at a sentence, or at a comma. Nothing if it is only a few words.
     static func halve(_ text: String) -> [String]? {
@@ -330,58 +335,36 @@ private struct StableIDs {
     }
 }
 
-@Generable
-private struct Generated {
-    var title: String
-    @Guide(description: "How many people it serves, 0 if not said")
-    var servings: Int
-    var ingredients: [GeneratedIngredient]
-    var steps: [GeneratedStep]
-    @Guide(description: "Personal tips that are not steps. Empty if none")
-    var notes: String
-}
+/// Written in the language of the recording. With English instructions the model mixes English into Spanish recipes.
+private struct Prompt {
+    var steps: String
+    var foods: String
 
-@Generable
-private struct GeneratedIngredient {
-    @Guide(description: "Number or fraction that was said, such as 2 or 1/2. Empty if none")
-    var quantity: String
-    @Guide(description: "Measuring word that was said, such as cup or pound. Empty if none")
-    var unit: String
-    @Guide(description: "Food name only")
-    var name: String
-    @Guide(description: "Preparation that was said, such as diced. Empty if none")
-    var preparation: String
-}
-
-@Generable
-private struct GeneratedStep {
-    @Guide(description: "One short instruction without filler words, keeping heat, time and texture cues")
-    var text: String
-    @Guide(description: "Minutes, 0 if no duration was said")
-    var minutes: Int
-}
-
-extension WrittenRecipe {
-    /// The model sometimes writes the same step until it runs out of room.
-    fileprivate var isStuck: Bool {
-        let done = steps.dropLast().suffix(3)
-        return done.count == 3 && Set(done.map(\.text)).count == 1
-    }
-
-    fileprivate init(_ partial: Generated.PartiallyGenerated) {
-        self.init(
-            title: partial.title ?? "",
-            servings: partial.servings ?? 0,
-            ingredients: (partial.ingredients ?? []).map {
-                Ingredient(
-                    quantity: $0.quantity ?? "",
-                    unit: $0.unit ?? "",
-                    name: $0.name ?? "",
-                    preparation: $0.preparation ?? ""
-                )
-            },
-            steps: (partial.steps ?? []).map { Step(text: $0.text ?? "", minutes: $0.minutes ?? 0) },
-            notes: partial.notes ?? ""
-        )
+    init(_ language: String) {
+        if language.hasPrefix("es") {
+            steps = """
+                Te doy lo que alguien dijo al explicar una receta. Escribe los pasos para cocinarla, en español, en el \
+                orden en que se hacen. Un paso corto por renglón, con sus alimentos, cantidades y tiempos, y qué tan \
+                fuerte va la lumbre si lo dijo. No inventes nada, no dejes fuera ninguna acción y quita la plática que \
+                no es cocinar. Contesta solo con los pasos.
+                """
+            foods = """
+                Te doy pasos de una receta. Escribe todos los alimentos que aparecen en ellos, uno por renglón, solo el \
+                nombre del alimento, como en una lista de compras, también la sal, el aceite y las especias. No repitas ninguno. No escribas utensilios ni partes \
+                de la estufa. Contesta solo con la lista.
+                """
+        } else {
+            steps = """
+                The user gives what someone said while explaining a recipe. Write the steps to cook it, in English, in \
+                the order they are done. One short, complete sentence per line, with its foods, amounts and \
+                times, and how high the heat is if that was said. Make nothing up, leave out no action, and drop the chatter that isn't \
+                cooking. Answer with only the steps.
+                """
+            foods = """
+                The user gives steps of a recipe. Write every food that appears in them, one per line, only the name of \
+                the food, as on a shopping list, also the salt, the oil and the spices. Repeat none. Don't write tools or parts of the stove. Answer with only \
+                the list.
+                """
+        }
     }
 }

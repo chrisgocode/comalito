@@ -39,10 +39,13 @@ The memo is a saved job, `recorded → transcribed → drafted → reviewed`, so
 1. Record to an `.m4a` on disk, or import one from Files or the share sheet.
 2. Transcribe on the phone with `SpeechTranscriber`, or `DictationTranscriber` where that is unavailable. Keep word timings.
 3. Apply rules: fix mis-heard units ("£2" → "2 pounds") and resolve self-corrections ("four, no wait, five").
-4. Stream a structured recipe from Foundation Models, in parts of about 300 words that end at a sentence. With longer ones the model tends to repeat a step until it runs out of room.
-   - Apple's safety filter sometimes refuses ordinary kitchen talk, such as "take off their tails, rinse them and put them in". The permissive guardrails only apply to plain text answers, not to structured ones.
-   - A part that is refused or doesn't finish is halved, down to one sentence. That sentence is reworded neutrally as plain text and tried again, or else kept as a step exactly as it was said.
-5. Check it against the transcript. Remove anything that was never said. Flag amounts that came from a self-correction.
+4. Ask Foundation Models for the steps, as plain lines, in parts of about 300 words that end at a sentence. Then ask for the foods in every five steps.
+   - Plain lines, not `@Generable`: filling in a structure made the model copy whole sentences, skip most of a recording and invent amounts, and it took twice as long.
+   - The instructions are in the language of the recording. English ones put English into Spanish recipes.
+   - If most of a part is missing from its steps, it is halved and tried again.
+   - Apple's safety filter sometimes refuses ordinary kitchen talk, such as "take off their tails, rinse them and put them in". The permissive guardrails only apply to plain text answers, which is another reason for plain lines.
+   - A part that is refused or doesn't finish is halved, down to one sentence. That sentence is kept as a step exactly as it was said.
+5. Check it against the transcript (`DraftChecker`). Amounts, times and servings are read from the words, not from the model. Remove anything that was never said, also "for 8 minutes over medium heat" inside a step, and pots, tools and the stove among the foods. Common foods that the model forgot are added from the steps (`CommonFoods`), and a sentence about a food that is nowhere in the recipe becomes a note. Flag amounts that came from a self-correction.
 6. Settle the dish's name (`DishName`), in this order:
    - What was said. A title counts only if it opens the recording or follows words such as "this is" or "así queda". Being in the transcript isn't enough: the model also picks up side dishes and misheard words. If the first title doesn't count, the model is asked once per part what the speaker calls the dish, and the same rule applies to its answer.
    - What an imported recording was called, unless a phone made it up: "New Recording 12", a date, an address. It waits in the memo's draft until the recipe is written. If it shares no word with the recipe, it is marked to check.

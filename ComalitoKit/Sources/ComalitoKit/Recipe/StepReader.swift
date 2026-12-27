@@ -15,7 +15,7 @@ public enum StepReader {
         }
     }
 
-    private static let madeFromFood = Set(
+    static let madeFromFood = Set(
         Words.stems(in: "broth stock sauce paste powder juice oil vinegar caldo salsa polvo jugo aceite vinagre")
     )
 
