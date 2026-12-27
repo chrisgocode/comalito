@@ -27,9 +27,41 @@ async function readPage() {
       return undefined;
     }
   };
+  // The reel on an Instagram page. Its description is there for anyone, and so is the file that the page plays.
+  const instagram = () => {
+    const code = (location.pathname.match(/\/(?:reels?|p|tv)\/([\w-]+)/) || [])[1];
+    if (!code || !/(^|\.)instagram\.com$/.test(location.hostname)) return undefined;
+    const find = (value) => {
+      if (!value || typeof value !== "object") return undefined;
+      if (value.code === code && (value.video_versions || value.caption)) return value;
+      for (const part of Object.values(value)) {
+        const found = find(part);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    for (const element of all('script[type="application/json"]')) {
+      if (!element.textContent.includes(code)) continue;
+      try {
+        const found = find(JSON.parse(element.textContent));
+        if (found) return found;
+      } catch {}
+    }
+    return undefined;
+  };
+  // Large enough to read what is on screen, and no larger.
+  const file = (reel) => {
+    const sizes = ((reel && reel.video_versions) || []).filter((size) => size.url);
+    const enough = sizes.filter((size) => size.width >= 540).sort((one, two) => one.width - two.width);
+    return (enough[0] || sizes[0] || {}).url;
+  };
+
   const video = tiktok();
+  const reel = instagram();
   const youtube = window.ytInitialPlayerResponse;
-  const caption = (video && video.desc) || (youtube && youtube.videoDetails && youtube.videoDetails.shortDescription);
+  const caption =
+    (video && video.desc) ||
+    (reel && reel.caption && reel.caption.text) || (youtube && youtube.videoDetails && youtube.videoDetails.shortDescription);
 
   // Subtitles hold what was said. Without them there is still the caption.
   const subtitles = async () => {
@@ -66,6 +98,7 @@ async function readPage() {
     site: meta("og:site_name"),
     caption: (caption || "").slice(0, 20000),
     spoken,
+    video: file(reel) || null,
     about: (meta("og:description") || meta("description")).slice(0, 20000),
     data: all('script[type="application/ld+json"]')
       .map((element) => element.textContent)
@@ -75,6 +108,15 @@ async function readPage() {
     steps: all("[itemprop=recipeInstructions] li, [itemprop=recipeInstructions] p").map(text).slice(0, 200),
     text: main ? text(main).slice(0, 20000) : "",
   };
+}
+
+// Where a page leads to, on the same site.
+function readLinks() {
+  const site = location.hostname.replace(/^www\./, "");
+  return Array.from(document.querySelectorAll("a[href]"))
+    .filter((link) => link.hostname.replace(/^www\./, "") === site)
+    .map((link) => ({ url: link.href.split("#")[0], text: (link.textContent || "").replace(/\s+/g, " ").trim() }))
+    .slice(0, 600);
 }
 
 // Safari looks for this name.

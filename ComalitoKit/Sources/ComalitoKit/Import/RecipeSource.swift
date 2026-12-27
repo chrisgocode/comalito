@@ -63,6 +63,8 @@ public struct RecipePage: Codable, Hashable, Sendable {
     var caption: String
     /// A video's subtitles.
     var spoken: String
+    /// The file the page plays, if it says so.
+    var video: String?
     var about: String
     /// The page's own description of itself for search engines, as JSON.
     var data: [String]
@@ -76,6 +78,7 @@ public struct RecipePage: Codable, Hashable, Sendable {
         site: String = "",
         caption: String = "",
         spoken: String = "",
+        video: String? = nil,
         about: String = "",
         data: [String] = [],
         ingredients: [String] = [],
@@ -87,6 +90,7 @@ public struct RecipePage: Codable, Hashable, Sendable {
         self.site = site
         self.caption = caption
         self.spoken = spoken
+        self.video = video
         self.about = about
         self.data = data
         self.ingredients = ingredients

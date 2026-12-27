@@ -13,6 +13,10 @@ import Observation
         /// What keeps the writing model from working right now.
         var obstacle: @Sendable () -> RecipeWriter.Failure?
         var open: @Sendable (URL) async throws -> RecipePage
+        /// The page that a caption says has the recipe.
+        var follow: @Sendable (RecipePage) async -> RecipePage?
+        /// What is said and shown in a page's video.
+        var watch: @Sendable (URL) async throws -> String
         /// The text in photos.
         var read: @Sendable ([URL]) async throws -> String
 
@@ -23,6 +27,8 @@ import Observation
             obstacle: @escaping @Sendable () -> RecipeWriter.Failure? = { nil }
         ) {
             open = { try await PageLoader.read($0) }
+            follow = { await PageLoader.follow($0) }
+            watch = { try await WatchedVideo.words(in: $0) }
             read = { try await SeenText.read(photos: $0) }
             self.prepare = prepare
             self.listen = listen
@@ -51,6 +57,8 @@ import Observation
             case listening
             /// A page or a photo.
             case reading
+            /// A page's video.
+            case watching
             case writing
         }
 
@@ -73,6 +81,7 @@ import Observation
             case .starting: 0
             case .downloading(let part): 0.1 * part
             case .reading: 0.1
+            case .watching: 0.2
             case .listening: 0.1 + (length > 0 ? 0.2 * heardUpTo / length : 0)
             case .writing: 0.3 + 0.67 * min(1, Double(lines) / Double(max(8, (heard?.words.count ?? 0) / 10)))
             }
@@ -140,6 +149,14 @@ import Observation
 
     /// Starts one recording because the person asked, so they also hear about a problem it had before.
     public func start(_ id: UUID) {
+        // The words of this page held no recipe, so writing from them again won't help. The page may, or its video.
+        if let memo = library.memo(id), memo.problem == .nothingHeard, memo.draft?.source?.kind == .link {
+            try? library.updateMemo(id) {
+                $0.stage = .recorded
+                $0.transcript = nil
+                $0.draft?.source?.page = nil
+            }
+        }
         set(nil, on: id)
         process(id)
     }
@@ -282,12 +299,19 @@ import Observation
                 page = try await models.open(url)
             }
             guard let page else { return set(.cannotOpen, on: id) }
-            if let content = page.recipe(from: url) {
-                var draft = RecipeDraft(content: content)
-                draft.isAsPublished = true
-                return finish(id, with: draft)
-            }
+            if let content = page.recipe(from: url) { return finish(id, asPublished: content) }
             words = [words, page.words].filter { !$0.isEmpty }.joined(separator: "\n")
+            // The cook's own site has the recipe as they wrote it, which no video beats.
+            let there = page.leads.isEmpty ? nil : await models.follow(page)
+            try Task.checkCancellation()
+            if let there {
+                if let content = there.address.flatMap(there.recipe) { return finish(id, asPublished: content) }
+                words += "\n\(there.words)"
+            } else if !page.tellsAmounts, let video = page.video.flatMap(URL.init(string:)) {
+                work[id]?.step = .watching
+                // The caption alone may still do.
+                if let told = try? await models.watch(video) { words += "\n\(told)" }
+            }
         case .photo:
             words = try await models.read(library.photoURLs(ofMemo: id))
         case .words, .video: break
@@ -333,13 +357,21 @@ import Observation
         return nil
     }
 
+    /// Copied from a page, word for word.
+    private func finish(_ id: UUID, asPublished content: RecipeContent) {
+        var draft = RecipeDraft(content: content)
+        draft.isAsPublished = true
+        finish(id, with: draft)
+    }
+
     private func finish(_ id: UUID, with draft: RecipeDraft) {
         // Not saving leaves the memo at the stage before, which the next launch repeats.
         try? library.updateMemo(id) {
             var draft = draft
             draft.use(recordingName: $0.draft?.recordingName)
             draft.source = $0.draft?.source
-            draft.content.link = draft.source?.url?.absoluteString
+            // A recipe from the cook's own site points there, not to the video that led to it.
+            draft.content.link = draft.content.link ?? draft.source?.url?.absoluteString
             $0.draft = draft
             $0.problem = draft.isEmpty ? .nothingHeard : nil
             if !draft.isEmpty { $0.stage = .drafted }

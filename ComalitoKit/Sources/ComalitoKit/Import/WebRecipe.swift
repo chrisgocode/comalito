@@ -14,7 +14,9 @@ extension RecipePage {
         if let found {
             content.title = Self.plain(found["name"])
             content.ingredients = Self.strings(found["recipeIngredient"] ?? found["ingredients"])
-                .flatMap { $0.split(separator: "\n") }.map { Ingredient(line: String($0)) }
+                .flatMap { $0.split(separator: "\n") }.map(String.init)
+                // Some sites put their headings in the list: "***-BBQ Sauce-".
+                .filter { !$0.contains(/^\s*(?:\*+|-+|=+).*[-*=:]\s*$/) }.map { Ingredient(line: $0) }
             content.steps = Self.steps(found["recipeInstructions"])
             content.servings = Self.servings(found["recipeYield"] ?? found["yield"])
             content.from = Self.author(found["author"])
@@ -33,16 +35,22 @@ extension RecipePage {
 
     /// The words to write a recipe from: a video's caption, or else what the page says.
     var words: String {
-        let isVideo = Self.videoSites.contains { url.contains($0) }
+        let isVideo = Self.isVideoSite(url)
         let captions = [caption, Self.withoutLikes(about)].filter { !$0.isEmpty }
         let longest = captions.max { $0.count < $1.count } ?? ""
         if !spoken.isEmpty { return "\(longest)\n\(spoken)" }
         return isVideo ? longest : (text.count > longest.count ? text : longest)
     }
 
+    static func isVideoSite(_ address: String) -> Bool {
+        guard let host = URL(string: address)?.host()?.lowercased() else { return false }
+        return host.contains("pinterest.")
+            || videoSites.contains { host == $0 || host.hasSuffix(".\($0)") }
+    }
+
     private static let videoSites = [
-        "tiktok.com", "instagram.com", "youtube.com", "youtu.be", "facebook.com", "fb.watch", "pinterest.", "threads.",
-        "x.com/", "twitter.com",
+        "tiktok.com", "instagram.com", "youtube.com", "youtu.be", "facebook.com", "fb.watch", "threads.com",
+        "threads.net", "x.com", "twitter.com",
     ]
 
     /// `6,764 likes, 29 comments - rosa on September 29: "Tinga…"` is only about the last part.

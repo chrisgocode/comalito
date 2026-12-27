@@ -85,6 +85,93 @@ import Testing
         #expect(RecipeSource.link(in: text).flatMap(RecipeSource.site) == "tiktok.com")
     }
 
+    // MARK: - Captions that only say where the recipe is
+
+    private let reel = RecipePage(
+        url: "https://www.instagram.com/reel/abc/",
+        caption: """
+            smoky chipotle meatballs 🌶️🧄
+
+            this recipe is perfect for an easy dinner, served with a creamy lime mayo
+
+            recipe is on my blog rosacooks.com (link in bio) 🩵
+
+            #meatballs #dinner
+            """
+    )
+
+    @Test func `a caption leads to the cook's site and the right recipe there`() {
+        #expect(reel.leads.map(\.absoluteString) == ["https://rosacooks.com"])
+        #expect(reel.searches == ["smoky chipotle meatballs"])
+        #expect(!reel.tellsAmounts)
+        let links = [
+            ("/tag/chipotle-meatballs/", "Smoky Chipotle Meatballs"), ("/category/dinner/", "Dinner"),
+            ("/tomato-orzo-meatball-soup/", "Tomato Orzo Meatball Soup"), ("/chipotle-meatballs/", ""),
+            ("/about/", "About"),
+        ]
+        .map { RecipePage.PageLink(url: "https://rosacooks.com\($0.0)", text: $0.1) }
+        #expect(reel.best(of: links)?.path() == "/chipotle-meatballs/")
+        #expect(reel.best(of: Array(links.prefix(3))) == nil)
+    }
+
+    @Test(arguments: [
+        ("Full recipe: https://rosacooks.com/flan\nMy pans: https://amzn.to/1", ["https://rosacooks.com/flan"]),
+        ("My music: https://one.example\nMy camera: https://two.example", []),
+        ("So good! Follow me on https://www.tiktok.com/@rosa", []),
+    ])
+    func `only follows links about the recipe`(caption: String, leads: [String]) {
+        let page = RecipePage(url: "https://www.youtube.com/watch?v=1", caption: caption)
+        #expect(page.leads.map(\.absoluteString) == leads)
+    }
+
+    @Test func `the recipe on the cook's site is copied, and its link kept`() async throws {
+        let library = try temporaryLibrary()
+        var models = models(page: reel)
+        let json = """
+            {"@type":"Recipe","name":"Chipotle Meatballs","recipeIngredient":["***-Meatballs-","1 lb ground beef"],
+            "recipeInstructions":"Mix.\\nBake for 20 minutes."}
+            """
+        models.follow = { _ in RecipePage(url: "https://rosacooks.com/chipotle-meatballs/", data: [json]) }
+        models.watch = { _ in "never needed" }
+        let id = UUID()
+        try library.addMemo(id, from: .link(address))
+        MemoPipeline(library: library, models: models).process(id)
+        let draft = try #require(try await drafted(id, in: library).draft)
+        #expect(draft.content.ingredients.map(\.name) == ["ground beef"])
+        #expect(draft.content.link == "https://rosacooks.com/chipotle-meatballs/")
+        #expect(draft.source?.url == address)
+    }
+
+    @Test func `a caption's link that ends somewhere else is not the recipe`() {
+        let caption = RecipePage(
+            url: address.absoluteString,
+            caption: "Chipotle meatballs by Rosa. Recipe: rosacooks.com/1"
+        )
+        let amounts = "Rosa's chipotle meatballs: 1 lb beef, 2 tbsp oil, 3 cloves garlic"
+        func page(_ url: String, _ title: String, _ about: String) -> RecipePage {
+            RecipePage(url: url, title: title, text: about)
+        }
+        #expect(caption.isAnswered(by: page("https://rosacooks.com/1", "Chipotle meatballs", amounts)))
+        #expect(!caption.isAnswered(by: page("https://www.youtube.com/@rosa", "Chipotle meatballs", amounts)))
+        #expect(!caption.isAnswered(by: page("https://rosacooks.com/1", "Rosa: page not found", "Try our recipes")))
+        #expect(!caption.isAnswered(by: page("https://rosacooks.com/1", "Lemon cake", amounts)))
+    }
+
+    @Test func `a recipe that is only in the video is taken from it`() async throws {
+        let library = try temporaryLibrary()
+        var page = reel
+        page.video = "https://cdn.example/reel.mp4"
+        var models = models(page: page)
+        models.follow = { _ in nil }
+        models.watch = { _ in "mix a pound of beef with one egg" }
+        let id = UUID()
+        try library.addMemo(id, from: .link(address))
+        MemoPipeline(library: library, models: models).process(id)
+        let words = try #require(try await drafted(id, in: library).transcript?.text)
+        #expect(words.hasPrefix("smoky chipotle"))
+        #expect(words.contains("a pound of beef"))
+    }
+
     // MARK: - From source to draft
 
     private func models(
@@ -144,6 +231,31 @@ import Testing
         #expect(try await drafted(id, in: library).problem == .nothingHeard)
     }
 
+    @Test func `trying a page without a recipe again opens it again`() async throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        let praise =
+            "So good that I made them twice this week, and the kids asked for more. The full recipe is on my site!"
+        let shared = RecipePage(url: address.absoluteString, caption: praise)
+        try library.addMemo(id, from: .link(address, page: shared))
+        var nothing = models(page: shared)
+        nothing.write = { _ in
+            AsyncThrowingStream {
+                $0.yield(RecipeDraft(content: RecipeContent()))
+                $0.finish()
+            }
+        }
+        MemoPipeline(library: library, models: nothing).process(id)
+        #expect(try await drafted(id, in: library).problem == .nothingHeard)
+
+        let caption = "Tinga: two tomatoes, one onion and a whole shredded chicken, cook it all for twenty minutes"
+        let memos = MemoPipeline(library: library, models: models(page: RecipePage(caption: caption)))
+        memos.start(id)
+        let draft = try #require(try await drafted(id, in: library).draft)
+        #expect(draft.content.steps.first?.text.hasPrefix("Tinga") == true)
+        #expect(draft.source?.url == address)
+    }
+
     @Test func `photos are read together and erased with their recipe's draft`() async throws {
         let library = try temporaryLibrary()
         let id = UUID()
@@ -192,7 +304,11 @@ struct RealPageTests {
     )
     func `reads something from the page`(address: String) async throws {
         let url = try #require(URL(string: address))
-        let page = try await PageLoader.read(url)
+        let start = Date.now
+        var page = try await PageLoader.read(url)
+        print("LEADS \(page.leads) \(page.searches) amounts \(page.tellsAmounts) video \(page.video != nil)")
+        if page.recipe(from: url) == nil, let there = await PageLoader.follow(page) { page = there }
+        print("TOOK \(Date.now.timeIntervalSince(start)) \(page.url)")
         if let recipe = page.recipe(from: url) {
             print("EXACT \(address)\n  \(recipe.title) | \(recipe.from ?? "-") | serves \(recipe.servings ?? 0)")
             for line in recipe.ingredients { print("  [\(line.amount)] \(line.name)") }
