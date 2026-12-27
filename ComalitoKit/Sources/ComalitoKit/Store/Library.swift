@@ -198,8 +198,10 @@ import SwiftData
         public var photoID: UUID?
         public var crop: PhotoCrop?
         public var rim: Rim
-        /// The others at home don't see it.
-        public var isHiddenAtHome = false
+        /// Nothing leaves it as it was, which is only for meals from before this could be chosen.
+        public var audience: MealAudience?
+        /// For whoever sees it. The note is only for this person.
+        public var caption: String
 
         public init(
             recipeID: UUID? = nil,
@@ -209,7 +211,9 @@ import SwiftData
             note: String = "",
             photoID: UUID? = nil,
             crop: PhotoCrop? = nil,
-            rim: Rim = .steel
+            rim: Rim = .steel,
+            audience: MealAudience? = nil,
+            caption: String = ""
         ) {
             self.recipeID = recipeID
             self.title = title
@@ -219,6 +223,8 @@ import SwiftData
             self.photoID = photoID
             self.crop = crop
             self.rim = rim
+            self.audience = audience
+            self.caption = caption
         }
 
         @MainActor public init(_ meal: MealRecord) {
@@ -230,9 +236,10 @@ import SwiftData
                 note: meal.note,
                 photoID: meal.photoID,
                 crop: meal.crop,
-                rim: meal.rim
+                rim: meal.rim,
+                audience: meal.audience,
+                caption: meal.caption
             )
-            isHiddenAtHome = meal.isHiddenAtHome
         }
     }
 
@@ -246,6 +253,7 @@ import SwiftData
         let meal = existing ?? MealRecord(id: id)
         guard meal.schema <= SyncSchema.current else { return }
         let linked = entry.recipeID.flatMap { recipe($0) }
+        let before = meal.shown
         meal.recipeID = entry.recipeID
         // The version that was cooked, before any change for next time.
         meal.versionID = linked?.versionID
@@ -256,8 +264,13 @@ import SwiftData
         meal.photoID = entry.photoID
         meal.crop = entry.crop
         meal.rim = entry.rim
-        meal.isHiddenAtHome = entry.isHiddenAtHome
-        if entry.isHiddenAtHome { meal.schema = max(meal.schema, 3) }
+        if let audience = entry.audience {
+            meal.audience = audience
+            meal.caption = entry.caption.trimmed(to: 300)
+            meal.isHiddenAtHome = false
+            meal.schema = max(meal.schema, 4)
+        }
+        if meal.shown != before { (meal.shareState, meal.shareRefusal) = (nil, nil) }
         // Always later than what it replaces, even if the clock was set back.
         meal.updatedAt = max(.now, meal.updatedAt.addingTimeInterval(0.001))
         context.insert(meal)
@@ -466,7 +479,9 @@ import SwiftData
                 note: meal.note,
                 crop: meal.crop,
                 rim: meal.rim,
-                hidden: meal.isHiddenAtHome ? true : nil
+                hidden: meal.isHiddenAtHome ? true : nil,
+                audience: meal.audience?.rawValue,
+                caption: meal.caption.nonEmpty
             ),
             updatedAt: meal.updatedAt.milliseconds
         )
@@ -557,6 +572,10 @@ import SwiftData
             copy.photoID = old.photoID
             copy.crop = old.crop
             copy.rim = old.rim
+            // Whoever saw it did so through the account it leaves. In another one that is chosen again.
+            copy.audience = old.audience.map { _ in .onlyMe }
+            copy.caption = old.caption
+            copy.isHiddenAtHome = old.isHiddenAtHome
             copy.schema = old.schema
             copy.updatedAt = old.updatedAt
             context.insert(copy)

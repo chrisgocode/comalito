@@ -72,16 +72,6 @@ public struct PublicChange: Codable, Hashable, Sendable {
     public var date: Date { Date(milliseconds: at) }
 }
 
-public struct Feed: Codable, Hashable, Sendable {
-    public var recipes: [PublicRecipe]
-    public var next: Int?
-
-    public init(recipes: [PublicRecipe] = [], next: Int? = nil) {
-        self.recipes = recipes
-        self.next = next
-    }
-}
-
 public struct Profile: Codable, Hashable, Sendable {
     public var person: Person
     public var recipes: [PublicRecipe]
@@ -102,10 +92,9 @@ extension API {
 
     private nonisolated func before(_ cursor: Int?) -> [String: String] { cursor.map { ["before": String($0)] } ?? [:] }
 
-    public func feed(before cursor: Int? = nil) async throws -> Feed { try await get("/v1/feed", before(cursor)) }
-
     public func searchFriendsRecipes(_ text: String) async throws -> [PublicRecipe] {
-        let reply: Feed = try await get("/v1/feed/search", ["q": text])
+        struct Reply: Decodable { var recipes: [PublicRecipe] }
+        let reply: Reply = try await get("/v1/feed/search", ["q": text])
         return reply.recipes
     }
 
@@ -144,13 +133,22 @@ extension API {
         try await call(isBlocked ? "PUT" : "DELETE", "/v1/people/\(id)/block")
     }
 
-    public func report(person: UUID, recipe: UUID? = nil, reason: ReportReason) async throws {
+    public func report(
+        person: UUID,
+        recipe: UUID? = nil,
+        post: UUID? = nil,
+        reply: UUID? = nil,
+        reason: ReportReason
+    ) async throws {
         struct Body: Encodable {
             var userId: UUID
             var recipeId: UUID?
+            var mealId: UUID?
+            var replyId: UUID?
             var reason: ReportReason
         }
-        try await call("POST", "/v1/reports", body: JSON.encode(Body(userId: person, recipeId: recipe, reason: reason)))
+        let body = Body(userId: person, recipeId: recipe, mealId: post, replyId: reply, reason: reason)
+        try await call("POST", "/v1/reports", body: JSON.encode(body))
     }
 
     func publish(_ recipeID: UUID, version: UUID, photo: UUID?, crop: PhotoCrop?, changes: [PublicChange]) async throws

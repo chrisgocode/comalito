@@ -161,8 +161,8 @@ import Testing
         #expect(items.map(\.amount) == ["", "2 lb", "1½ kg", ""])
     }
 
-    /// What earlier releases left on phones: build 8, and build 14, which was the first with groceries.
-    @Test(arguments: [("StoreV1", 7, 28, 0), ("StoreV2", 1, 1, 1)])
+    /// What earlier releases left on phones: build 8, build 14 with the first groceries, and build 15 with a household.
+    @Test(arguments: [("StoreV1", 7, 28, 0), ("StoreV2", 1, 1, 1), ("StoreV3", 1, 2, 1)])
     func `opens a library from an earlier release and keeps everything`(
         release: String,
         recipes: Int,
@@ -175,8 +175,12 @@ import Testing
         try FileManager.default.copyItem(at: old, to: folder.appending(path: "library.store"))
         let library = try Library(folder: folder, accountID: "me")
         #expect(library.fetch(.init(predicate: #Predicate<RecipeRecord> { !$0.isAtHome })).count == recipes)
-        #expect(library.fetch(.init(predicate: #Predicate<MealRecord> { !$0.isHiddenAtHome })).count == meals)
+        let cooked = library.fetch(.init(predicate: #Predicate<MealRecord> { $0.deletedAt == nil }))
+        #expect(cooked.count == meals)
+        #expect(cooked.allSatisfy { $0.audience == nil && $0.sharing == .onlyMe })
         try library.addGroceries([Grocery(name: "rice")])
-        #expect(library.fetch(.init(predicate: #Predicate<GroceryRecord> { !$0.isShared })).count == groceries + 1)
+        #expect(
+            library.fetch(.init(predicate: #Predicate<GroceryRecord> { $0.deletedAt == nil })).count == groceries + 1
+        )
     }
 }

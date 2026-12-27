@@ -82,8 +82,17 @@ public actor API {
         try decode(await authorized(makeRequest("GET", path, query: query)))
     }
 
-    func call(_ method: String, _ path: String, body: Data? = nil) async throws {
-        _ = try await authorized(makeRequest(method, path, body: body))
+    func call(_ method: String, _ path: String, body: Data? = nil, timeout: TimeInterval = 30) async throws {
+        var request = makeRequest(method, path, body: body)
+        request.timeoutInterval = timeout
+        _ = try await authorized(request)
+    }
+
+    /// A photo that is sent while somebody waits, not with the library's own.
+    func upload(_ photo: Data, to path: String) async throws {
+        var request = makeRequest("PUT", path, body: photo)
+        request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        _ = try await authorized(request)
     }
 
     /// `timeout` is how long the server may think before it answers.

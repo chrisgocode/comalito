@@ -25,6 +25,7 @@ import Observation
     /// When somebody at home last changed something.
     @ObservationIgnored private(set) var lastHomeNews: Date?
     @ObservationIgnored private var isLeaving = false
+    @ObservationIgnored private var isCheckingBack = false
     @ObservationIgnored private let network = NWPathMonitor()
 
     public init(library: Library, api: API) {
@@ -88,6 +89,7 @@ import Observation
             failures = 0
             state = .idle
             lastSynced = .now
+            if library.isWaitingForMealChecks { checkBackSoon() }
         } catch let error as ServerError where error.status == 401 {
             state = .signedOut
         } catch is CancellationError {
@@ -224,11 +226,14 @@ import Observation
 
     /// The check usually takes a few seconds, so look for its answer while the person is still here.
     private func checkBackSoon() {
+        guard !isCheckingBack else { return }
+        isCheckingBack = true
         Task {
             for delay in [3, 6, 12, 30] {
                 try? await Task.sleep(for: .seconds(delay))
                 await sync()
             }
+            isCheckingBack = false
         }
     }
 }

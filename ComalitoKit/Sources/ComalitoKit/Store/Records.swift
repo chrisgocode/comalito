@@ -3,7 +3,7 @@ import SwiftData
 
 /// The newest record layout this app understands. Raise it together with `CURRENT_SCHEMA` in the backend.
 public enum SyncSchema {
-    public static let current = 3
+    public static let current = 4
     /// For everything that hasn't changed since. An older app on another device can then still edit it.
     static let first = 1
 
@@ -155,7 +155,16 @@ enum Store {
     public var content: RecipeContent { JSON.decode(RecipeContent.self, from: contentData) ?? RecipeContent() }
 }
 
-/// One time something was cooked. Only ever visible to its owner.
+/// Who sees a meal: its photo, name, day and caption. Never its stars or note.
+public enum MealAudience: String, Codable, Sendable {
+    case onlyMe = "me"
+    /// The people in this person's household.
+    case home
+    /// Also everyone who follows them, once the server has checked it.
+    case followers
+}
+
+/// One time something was cooked. Others see it only if its cook chose that for this one.
 @Model public final class MealRecord {
     @Attribute(.unique) public private(set) var id: UUID
     public internal(set) var recipeID: UUID?
@@ -171,8 +180,14 @@ enum Store {
     var schema: Int
     var updatedAt: Date
     public internal(set) var deletedAt: Date?
-    /// Not shown at home, although the recipe is in the cookbook.
+    /// Not shown at home, although the recipe is in the cookbook. Only for meals from before `audience`.
     public internal(set) var isHiddenAtHome = false
+    private var audienceName: String?
+    /// What its cook says about it to whoever sees it.
+    public internal(set) var caption = ""
+    /// What the server last said about showing it.
+    var shareState: String?
+    var shareRefusal: String?
 
     init(id: UUID) {
         self.id = id
@@ -192,6 +207,63 @@ enum Store {
     public internal(set) var rim: Rim {
         get { Rim(rawValue: rimName) ?? .steel }
         set { rimName = newValue.rawValue }
+    }
+
+    /// Nothing for a meal from before this could be chosen. Those are never on anybody's home page.
+    public internal(set) var audience: MealAudience? {
+        get { audienceName.flatMap(MealAudience.init) }
+        set { audienceName = newValue?.rawValue }
+    }
+
+    static var forFollowers: FetchDescriptor<MealRecord> {
+        let followers = MealAudience.followers.rawValue
+        return FetchDescriptor(predicate: #Predicate { $0.audienceName == followers && $0.deletedAt == nil })
+    }
+
+    public enum Sharing: Hashable, Sendable {
+        case onlyMe, home, followers
+        /// At home they see it already. Followers do once it was checked.
+        case checking
+        /// With the server's reason, such as "contact_details".
+        case refused(String)
+        /// Several people reported it, so nobody else sees it until it has been looked at.
+        case hidden
+    }
+
+    public var sharing: Sharing {
+        switch (audience, shareState) {
+        case (nil, _), (.onlyMe, _): .onlyMe
+        case (_, "hidden"): .hidden
+        case (.home, _): .home
+        case (.followers, "refused"): .refused(shareRefusal ?? "")
+        case (.followers, "followers"): .followers
+        case (.followers, _): .checking
+        }
+    }
+
+    /// Everything others can see. The server checks it again when any of it changes.
+    struct Shown: Equatable {
+        var audience: MealAudience?
+        var recipeID: UUID?
+        var title: String
+        var caption: String
+        var photoID: UUID?
+        var crop: PhotoCrop?
+        var rim: Rim
+        var cookedAt: Date
+    }
+
+    var shown: Shown {
+        Shown(
+            audience: audience,
+            recipeID: recipeID,
+            title: title,
+            caption: caption,
+            photoID: photoID,
+            crop: crop,
+            rim: rim,
+            cookedAt: cookedAt
+        )
     }
 }
 

@@ -115,6 +115,8 @@ enum Wire {
         var crop: PhotoCrop?
         var rim: Rim
         var hidden: Bool?
+        var audience: String?
+        var caption: String?
     }
 
     struct PushReply: Decodable {
@@ -195,8 +197,13 @@ enum Wire {
         var content: MealContent?
         var updatedAt: Int
         var deletedAt: Int?
+        /// Who sees it now, as far as the server is. Nothing when nobody else does.
+        var shareState: String?
+        var refusal: String?
 
-        private enum CodingKeys: CodingKey { case id, photoId, schema, content, updatedAt, deletedAt }
+        private enum CodingKeys: CodingKey {
+            case id, photoId, schema, content, updatedAt, deletedAt, shareState, refusal
+        }
 
         init(from decoder: any Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -206,6 +213,8 @@ enum Wire {
             content = try? values.decode(MealContent.self, forKey: .content)
             updatedAt = try values.decode(Int.self, forKey: .updatedAt)
             deletedAt = try values.decodeIfPresent(Int.self, forKey: .deletedAt)
+            shareState = try values.decodeIfPresent(String.self, forKey: .shareState)
+            refusal = try values.decodeIfPresent(String.self, forKey: .refusal)
         }
     }
 

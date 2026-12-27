@@ -26,6 +26,8 @@ extension Library {
             var cookedAt: Date
             var stars: Int?
             var note: String
+            /// What it said to whoever could see it.
+            var caption: String?
             var photo: String?
         }
 
@@ -78,6 +80,7 @@ extension Library {
                     cookedAt: meal.cookedAt,
                     stars: meal.stars,
                     note: meal.note,
+                    caption: meal.caption.nonEmpty,
                     photo: meal.photoID.map { "photos/" + photoURL($0, .large).lastPathComponent }
                 )
             },
