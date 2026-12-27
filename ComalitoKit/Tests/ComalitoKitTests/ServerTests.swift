@@ -51,6 +51,43 @@ struct ServerTests {
         #expect(try await two.api.data("/v1/photos/\(photo)/small") == Data([0xff, 0xd8, 0xff, 2]))
     }
 
+    @Test func `two phones end up with the same groceries and plans`() async throws {
+        let (one, two) = (try await Phone(name), try await Phone(name))
+        let (milk, rice) = (Grocery(name: "milk", amount: "1 l"), Grocery(name: "rice"))
+        try one.library.addGroceries([milk, rice])
+        let dinner = try one.library.plan(title: "Leftovers", on: Day())
+        await one.sync.sync()
+        await two.sync.sync()
+        func list(_ phone: Phone) -> [String: Bool] {
+            let records = phone.library.fetch(.init(predicate: #Predicate<GroceryRecord> { $0.deletedAt == nil }))
+            return Dictionary(uniqueKeysWithValues: records.map { ($0.name, $0.isChecked) })
+        }
+        #expect(list(two) == ["milk": false, "rice": false])
+        #expect(two.library.plan(dinner)?.day == Day())
+
+        // One shops while the other changes the plan.
+        try two.library.checkGroceries([milk.id], true)
+        try two.library.removeGroceries([rice.id])
+        try one.library.movePlan(dinner, to: Day().adding(1))
+        for phone in [two, one, two] { await phone.sync.sync() }
+        #expect(list(one) == ["milk": true])
+        #expect(two.library.plan(dinner)?.day == Day().adding(1))
+        #expect(one.library.refusedChanges + two.library.refusedChanges == 0)
+
+        // A page's recipe reaches both phones, but nobody else.
+        let id = UUID()
+        var content = arroz(garlic: "4")
+        content.link = "https://example.com/arroz"
+        try one.library.saveRecipe(id, content)
+        await one.sync.sync()
+        await two.sync.sync()
+        #expect(two.library.recipe(id)?.content.link == content.link)
+        _ = try await one.api.saveProfile(name: "Rosa Medina", handle: "page\(name)")
+        let recipe = try #require(one.library.recipe(id))
+        await #expect(throws: (any Error).self) { try await one.sync.publish(recipe, meal: nil) }
+        #expect(recipe.publication == .onlyMe)
+    }
+
     @Test func `publishing, following and making a copy`() async throws {
         let (rosa, luz) = (try await Phone("rosa\(name)"), try await Phone("luz\(name)"))
         let id = UUID()
