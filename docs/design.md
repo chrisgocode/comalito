@@ -96,7 +96,8 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 ## Screens
 
 **Welcome.** Once, before anything else, also for people who already had the app. It asks people to sign in so that Comal's server writes their recipes.
-- "Say a recipe out loud. Comal writes it down.", then three points: clear recipes from long stories; it gets your words, not your voice; safe if you lose your phone.
+- "Everything you cook, in one place", then what Comal does in three points: say it, save it from anywhere, plan the week and shop once. Then, smaller, what signing in adds and what is sent for it.
+- "Write it again" and Settings make only the server's case: clear recipes from long stories; it gets your words, not your voice; safe if you lose your phone.
 - On the iron: the system's Sign in with Apple button, white, and "Not now", which says what happens instead: the iPhone writes them.
 - Everything that is sent, and who runs the model, is on the screen before the button. No other pages, no notification request.
 - Signed in already: "Use Comal’s server" instead of the Apple button.

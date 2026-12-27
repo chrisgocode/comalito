@@ -9,9 +9,34 @@ struct WelcomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                ServerOffer(title: "Say a recipe out loud. Comal writes it down.")
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Not now? Then your iPhone writes them by itself. You can change this in Settings.")
+                Text("Everything you cook, in one place").type(.screenTitle).accessibilityAddTraits(.isHeader)
+                Point(
+                    icon: "microphone",
+                    title: "Say it, and it’s written",
+                    text: "Tell a recipe in English or Spanish, or ask someone who knows it by heart."
+                )
+                Point(
+                    icon: "link",
+                    title: "Save it from anywhere",
+                    text: "A website, a cooking video, or a photo of a recipe card."
+                )
+                Point(
+                    icon: "cart",
+                    title: "Plan the week, shop once",
+                    text: "Pick dinners from your own recipes. Comal adds up the groceries."
+                )
+                VStack(alignment: .leading, spacing: 10) {
+                    // Everything that is sent, and who gets it, is said before anyone agrees.
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(model.isSignedIn ? "What Comal’s server does" : "Why sign in").type(.button)
+                        Text(
+                            model.isSignedIn
+                                ? "It writes your recipes, better than an iPhone can. It gets only the text of a recording, photo, video or page. A language model at Cloudflare turns it into a recipe, and the text isn’t kept."
+                                : "Your recipes are safe if you lose your phone, and Comal’s server writes them better than an iPhone can. It gets only the text of a recording, photo, video or page. A language model at Cloudflare turns it into a recipe, and the text isn’t kept."
+                        )
+                        .type(.supporting).foregroundStyle(Color.secondaryInk)
+                    }
+                    Text("Not now? Then your iPhone writes them. You can change this in Settings.")
                         .type(.supporting).foregroundStyle(Color.secondaryInk)
                     Button("Privacy") { openURL(model.session.api.baseURL.appending(path: "privacy")) }
                         .type(.supporting).underline().frame(minHeight: 44).contentShape(.rect)
@@ -53,27 +78,34 @@ struct ServerOffer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text(title).type(.screenTitle).accessibilityAddTraits(.isHeader)
-            point(
-                "text.badge.checkmark",
-                "Clear recipes from long stories",
-                model.isSignedIn
+            Point(
+                icon: "text.badge.checkmark",
+                title: "Clear recipes from long stories",
+                text: model.isSignedIn
                     ? "Comal’s server can write your recipes. It follows a story better than an iPhone can."
                     : "Sign in, and Comal’s server writes your recipes. It follows a story better than an iPhone can."
             )
-            point(
-                "waveform",
-                "It gets your words, not your voice",
-                "Only the text of a recording, photo, video or page is sent. A language model at Cloudflare turns it into a recipe, and the text isn’t kept."
+            Point(
+                icon: "waveform",
+                title: "It gets your words, not your voice",
+                text:
+                    "Only the text of a recording, photo, video or page is sent. A language model at Cloudflare turns it into a recipe, and the text isn’t kept."
             )
-            point(
-                "iphone",
-                "Safe if you lose your phone",
-                "Your recipes and meals are in your account. Nobody else sees them unless you share one."
+            Point(
+                icon: "iphone",
+                title: "Safe if you lose your phone",
+                text: "Your recipes and meals are in your account. Nobody else sees them unless you share one."
             )
         }
     }
+}
 
-    private func point(_ icon: String, _ title: LocalizedStringKey, _ text: LocalizedStringKey) -> some View {
+private struct Point: View {
+    var icon: String
+    var title: LocalizedStringKey
+    var text: LocalizedStringKey
+
+    var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Image(systemName: icon).font(.title3).frame(width: 30).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
