@@ -112,6 +112,7 @@ export function saveRecipe(
     parentId?: string
     title?: string
     notes?: string
+    link?: string
     forkedFrom?: { recipeId: string; versionId: string }
   } = {},
 ) {
@@ -122,8 +123,9 @@ export function saveRecipe(
     version: {
       id: id(),
       parentId: options.parentId,
-      schema: 1,
+      schema: options.link ? 2 : 1,
       content: {
+        link: options.link,
         title: options.title ?? 'Arroz con pollo',
         from: 'Mamá',
         servings: 6,
@@ -135,6 +137,36 @@ export function saveRecipe(
       createdAt: 1_000,
     },
     forkedFrom: options.forkedFrom,
+  }
+}
+
+export function saveGrocery(
+  options: { entryId?: string; checked?: boolean; updatedAt?: number } = {},
+) {
+  return {
+    type: 'grocery.save',
+    id: id(),
+    entryId: options.entryId ?? id(),
+    schema: 1,
+    content: {
+      name: 'garlic',
+      amount: '4 cloves',
+      aisle: 'produce',
+      checked: options.checked ?? false,
+      addedAt: 1_000,
+    },
+    updatedAt: options.updatedAt ?? 1_000,
+  }
+}
+
+export function savePlan(day = '2026-12-28') {
+  return {
+    type: 'plan.save',
+    id: id(),
+    entryId: id(),
+    schema: 1,
+    content: { day, title: 'Leftovers', groceriesAdded: false },
+    updatedAt: 1_000,
   }
 }
 

@@ -94,6 +94,7 @@ extension Library {
                 case .meal(let meal): apply(meal)
                 case .photo(let photo): apply(photo)
                 case .publication(let publication): apply(publication)
+                case .entry(let entry): apply(entry)
                 case .unknown: break
                 }
             }
@@ -105,7 +106,7 @@ extension Library {
         }
     }
 
-    private func isWaitingToSend(_ recordID: UUID) -> Bool {
+    func isWaitingToSend(_ recordID: UUID) -> Bool {
         first(FetchDescriptor<OutboxRecord>(predicate: #Predicate { $0.recordID == recordID && $0.refusal == nil }))
             != nil
     }

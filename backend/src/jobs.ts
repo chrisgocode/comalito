@@ -89,6 +89,7 @@ async function eraseAccount(env: Env, userId: string) {
     remove('DELETE FROM recipe_versions WHERE user_id = ?'),
     remove('DELETE FROM recipes WHERE user_id = ?'),
     remove('DELETE FROM meals WHERE user_id = ?'),
+    remove('DELETE FROM entries WHERE user_id = ?'),
     remove('DELETE FROM photos WHERE user_id = ?'),
     remove('DELETE FROM sessions WHERE user_id = ?'),
     remove('DELETE FROM draft_usage WHERE user_id = ?'),
@@ -168,6 +169,9 @@ export async function cleanUp(env: Env, now: number) {
     ).bind(cutoff),
     env.DB.prepare(
       `UPDATE meals SET content = '{}', photo_id = NULL WHERE deleted_at < ? AND content <> '{}'`,
+    ).bind(cutoff),
+    env.DB.prepare(
+      `UPDATE entries SET content = '{}' WHERE deleted_at < ? AND content <> '{}'`,
     ).bind(cutoff),
     env.DB.prepare('DELETE FROM sessions WHERE last_used_at < ?').bind(now - 180 * DAY),
     env.DB.prepare('DELETE FROM draft_usage WHERE day < ?').bind(

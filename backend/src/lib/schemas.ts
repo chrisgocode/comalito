@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /** The newest record layout this server understands. Raise it together with `SyncSchema.current` in ComalitoKit. */
-export const CURRENT_SCHEMA = 1
+export const CURRENT_SCHEMA = 2
 
 export const uuid = z.uuid().transform((id) => id.toLowerCase())
 const milliseconds = z.int().min(0)
@@ -24,6 +24,11 @@ export const recipeContent = z.object({
     .max(200),
   notes: z.string().max(10_000),
   rim: z.string().max(20),
+  /** The page it was saved from. Since schema 2. */
+  link: z
+    .url({ protocol: /^https?$/ })
+    .max(2000)
+    .nullish(),
 })
 export type RecipeContent = z.infer<typeof recipeContent>
 
@@ -42,6 +47,25 @@ export const mealContent = z.object({
   note: z.string().max(5000),
   crop: crop.nullish(),
   rim: z.string().max(20),
+})
+
+export const groceryContent = z.object({
+  name: z.string().trim().min(1).max(300),
+  amount: z.string().max(60),
+  aisle: z.string().max(20),
+  checked: z.boolean(),
+  recipeId: uuid.nullish(),
+  recipeTitle: z.string().max(200).nullish(),
+  planId: uuid.nullish(),
+  addedAt: milliseconds,
+})
+
+export const planContent = z.object({
+  day: z.iso.date(),
+  recipeId: uuid.nullish(),
+  title: z.string().trim().min(1).max(200),
+  servings: z.int().min(1).max(999).nullish(),
+  groceriesAdded: z.boolean(),
 })
 
 const schema = z.int().min(1).max(CURRENT_SCHEMA)
@@ -73,6 +97,23 @@ export const change = z.discriminatedUnion('type', [
     updatedAt: milliseconds,
   }),
   z.object({ type: z.literal('meal.delete'), id: uuid, mealId: uuid }),
+  z.object({
+    type: z.literal('grocery.save'),
+    id: uuid,
+    entryId: uuid,
+    schema,
+    content: groceryContent,
+    updatedAt: milliseconds,
+  }),
+  z.object({
+    type: z.literal('plan.save'),
+    id: uuid,
+    entryId: uuid,
+    schema,
+    content: planContent,
+    updatedAt: milliseconds,
+  }),
+  z.object({ type: z.literal('entry.delete'), id: uuid, entryId: uuid }),
 ])
 export type Change = z.infer<typeof change>
 

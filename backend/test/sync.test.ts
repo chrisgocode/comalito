@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cleanUp } from '../src/jobs'
-import { env, id, Phone, request, saveMeal, saveRecipe } from './client'
+import { env, id, Phone, request, saveGrocery, saveMeal, savePlan, saveRecipe } from './client'
 
 describe('pushing changes', () => {
   it('applies a repeated change once', async () => {
@@ -57,6 +57,27 @@ describe('pushing changes', () => {
     expect(items).toMatchObject([{ kind: 'meal', content: { note: 'new' } }])
   })
 
+  it('keeps the last tick on a grocery, and a removed one stays away', async () => {
+    const phone = await Phone.signIn()
+    const { entryId } = saveGrocery()
+    await phone.push(
+      saveGrocery({ entryId, checked: true, updatedAt: 2_000 }),
+      saveGrocery({ entryId, checked: false, updatedAt: 1_000 }),
+      savePlan(),
+    )
+    expect((await phone.pull()).items).toMatchObject([
+      { kind: 'entry', type: 'grocery', content: { checked: true }, deletedAt: null },
+      { kind: 'entry', type: 'plan', content: { day: '2026-12-28' } },
+    ])
+
+    await phone.push(
+      { type: 'entry.delete', id: id(), entryId },
+      saveGrocery({ entryId, checked: false, updatedAt: 3_000 }),
+    )
+    const grocery = (await phone.pull()).items.find((item) => item.id === entryId)
+    expect(grocery?.deletedAt).toEqual(expect.any(Number))
+  })
+
   it('rejects only the broken change and applies the rest', async () => {
     const phone = await Phone.signIn()
     const newer = saveRecipe()
@@ -111,8 +132,9 @@ describe('ownership', () => {
     const [mine, theirs] = [await Phone.signIn(), await Phone.signIn()]
     const recipe = saveRecipe({ title: 'Mine' })
     const meal = saveMeal({ note: 'mine' })
+    const grocery = saveGrocery()
     const photoId = await mine.addPhoto()
-    await mine.push(recipe, meal)
+    await mine.push(recipe, meal, grocery)
     const before = await mine.pull()
 
     const { recipeId } = recipe
@@ -120,10 +142,12 @@ describe('ownership', () => {
     const results = await theirs.push(
       saveRecipe({ recipeId, parentId: recipe.version.id, title: 'Taken' }),
       saveMeal({ mealId, note: 'taken', updatedAt: 9_000 }),
+      saveGrocery({ entryId: grocery.entryId, checked: true, updatedAt: 9_000 }),
       { type: 'recipe.delete', id: id(), recipeId },
       { type: 'meal.delete', id: id(), mealId },
+      { type: 'entry.delete', id: id(), entryId: grocery.entryId },
     )
-    expect(results.slice(0, 2)).toMatchObject([{ status: 'rejected' }, { status: 'rejected' }])
+    expect(results.slice(0, 3)).toMatchObject(Array(3).fill({ status: 'rejected' }))
     expect((await theirs.send('GET', `/v1/photos/${photoId}/large`)).status).toBe(404)
     expect(
       (await theirs.send('PUT', `/v1/photos/${photoId}/large`, new Uint8Array([0xff, 0xd8, 0xff])))
@@ -148,13 +172,18 @@ describe('daily cleanup', () => {
     const phone = await Phone.signIn()
     const save = saveRecipe()
     const [used, unused] = [await phone.addPhoto(), await phone.addPhoto()]
-    await phone.push(save, saveMeal({ photoId: used }), {
-      type: 'recipe.delete',
-      id: id(),
-      recipeId: save.recipeId,
-    })
+    const grocery = saveGrocery()
+    await phone.push(
+      save,
+      saveMeal({ photoId: used }),
+      grocery,
+      { type: 'recipe.delete', id: id(), recipeId: save.recipeId },
+      { type: 'entry.delete', id: id(), entryId: grocery.entryId },
+    )
     const versions = async () =>
       (await phone.pull()).items.filter((item) => item.kind === 'version').length
+    const erased = async () =>
+      (await phone.pull()).items.find((item) => item.kind === 'entry')?.content
     const status = async (photo: string) =>
       (await phone.send('GET', `/v1/photos/${photo}/large`)).status
 
@@ -162,8 +191,10 @@ describe('daily cleanup', () => {
     await cleanUp(env, now)
     await cleanUp(env, now + 29 * DAY)
     expect([await versions(), await status(used), await status(unused)]).toEqual([1, 200, 200])
+    expect(await erased()).toMatchObject({ name: 'garlic' })
 
     await cleanUp(env, now + 31 * DAY)
     expect([await versions(), await status(used), await status(unused)]).toEqual([0, 200, 404])
+    expect(await erased()).toEqual({})
   })
 })

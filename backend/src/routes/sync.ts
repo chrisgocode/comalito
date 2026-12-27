@@ -180,6 +180,49 @@ async function apply(db: D1Database, userId: string, change: Change): Promise<Re
           )
           .bind(now, change.mealId, userId),
       )
+      break
+    case 'grocery.save':
+    case 'plan.save': {
+      const type = change.type === 'plan.save' ? 'plan' : 'grocery'
+      const entry = await db
+        .prepare('SELECT user_id, type, schema FROM entries WHERE id = ?')
+        .bind(change.entryId)
+        .first<{ user_id: string; type: string; schema: number }>()
+      if (entry && (entry.user_id !== userId || entry.type !== type)) return reject('not_found')
+      if ((entry?.schema ?? 0) > change.schema) return reject('app_too_old')
+      statements.push(
+        nextSeq(),
+        db
+          .prepare(
+            `INSERT INTO entries (id, user_id, type, schema, content, updated_at, seq)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, (SELECT seq FROM users WHERE id = ?2))
+             ON CONFLICT (id) DO UPDATE
+             SET schema = excluded.schema, content = excluded.content, updated_at = excluded.updated_at,
+                 seq = excluded.seq
+             WHERE entries.user_id = excluded.user_id AND entries.updated_at < excluded.updated_at
+               AND entries.deleted_at IS NULL`,
+          )
+          .bind(
+            change.entryId,
+            userId,
+            type,
+            change.schema,
+            JSON.stringify(change.content),
+            change.updatedAt,
+          ),
+      )
+      break
+    }
+    case 'entry.delete':
+      statements.push(
+        nextSeq(),
+        db
+          .prepare(
+            `UPDATE entries SET deleted_at = ?1, seq = (SELECT seq FROM users WHERE id = ?3)
+             WHERE id = ?2 AND user_id = ?3 AND deleted_at IS NULL`,
+          )
+          .bind(now, change.entryId, userId),
+      )
   }
 
   try {
@@ -248,6 +291,7 @@ const TABLES = {
   recipe: `SELECT id, version_id, forked_recipe_id, forked_version_id, created_at, updated_at, deleted_at, seq,
              (SELECT name FROM users WHERE id = recipes.forked_user_id) AS forked_name FROM recipes`,
   meal: `SELECT id, photo_id, schema, content, updated_at, deleted_at, seq FROM meals`,
+  entry: `SELECT id, type, schema, content, updated_at, deleted_at, seq FROM entries`,
   photo: `SELECT id, has_large AND has_small AS ready, seq FROM photos`,
   publication: `SELECT recipe_id AS id, state, refusal, live_version_id, live_photo_id,
                   hidden_at IS NOT NULL AS hidden, seq FROM publications`,

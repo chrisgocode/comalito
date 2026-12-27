@@ -3,7 +3,12 @@ import SwiftData
 
 /// The newest record layout this app understands. Raise it together with `CURRENT_SCHEMA` in the backend.
 public enum SyncSchema {
-    public static let current = 1
+    public static let current = 2
+    /// For everything that hasn't changed since. An older app on another device can then still edit it.
+    static let first = 1
+
+    /// 2: a recipe can have a link, which an older app would drop.
+    static func needed(by content: RecipeContent) -> Int { content.link == nil ? first : 2 }
 }
 
 /// The first shipped layout. Later ones get their own `VersionedSchema` and a migration stage.
@@ -18,9 +23,15 @@ public enum StoreV1: VersionedSchema {
     }
 }
 
+/// Adds groceries and planned meals.
+public enum StoreV2: VersionedSchema {
+    public static let versionIdentifier = Schema.Version(2, 0, 0)
+    public static var models: [any PersistentModel.Type] { StoreV1.models + [GroceryRecord.self, PlanRecord.self] }
+}
+
 enum StoreMigrations: SchemaMigrationPlan {
-    static var schemas: [any VersionedSchema.Type] { [StoreV1.self] }
-    static var stages: [MigrationStage] { [] }
+    static var schemas: [any VersionedSchema.Type] { [StoreV1.self, StoreV2.self] }
+    static var stages: [MigrationStage] { [.lightweight(fromVersion: StoreV1.self, toVersion: StoreV2.self)] }
 }
 
 /// A recipe as it is now. Change it only through `Library`.
@@ -61,7 +72,7 @@ enum StoreMigrations: SchemaMigrationPlan {
         title = content.title
         from = content.from
         self.versionID = versionID
-        schema = SyncSchema.current
+        schema = SyncSchema.needed(by: content)
         contentData = JSON.encode(content)
         self.createdAt = createdAt
         updatedAt = createdAt
@@ -76,12 +87,12 @@ enum StoreMigrations: SchemaMigrationPlan {
     /// Written by a newer version of the app. Shown, but not edited, so no field is lost.
     public var isReadOnly: Bool { schema > SyncSchema.current }
 
-    func show(_ content: RecipeContent, version: UUID, schema: Int = SyncSchema.current) {
+    func show(_ content: RecipeContent, version: UUID, schema: Int? = nil) {
         title = content.title
         from = content.from
         contentData = JSON.encode(content)
         versionID = version
-        self.schema = schema
+        self.schema = schema ?? SyncSchema.needed(by: content)
     }
 
     /// Changes made since it was published stay private until they are published too.
@@ -122,7 +133,7 @@ enum StoreMigrations: SchemaMigrationPlan {
         self.id = id
         self.recipeID = recipeID
         self.parentID = parentID
-        schema = SyncSchema.current
+        schema = SyncSchema.needed(by: content)
         contentData = JSON.encode(content)
         self.reason = reason
         self.createdAt = createdAt
@@ -154,7 +165,7 @@ enum StoreMigrations: SchemaMigrationPlan {
         cookedAt = .now
         note = ""
         rimName = Rim.steel.rawValue
-        schema = SyncSchema.current
+        schema = SyncSchema.first
         updatedAt = .distantPast
     }
 
@@ -265,7 +276,7 @@ public struct PhotoCrop: Codable, Hashable, Sendable {
 @Model final class OutboxRecord {
     @Attribute(.unique) var id: UUID
     var order: Int
-    /// The recipe or meal it changes.
+    /// The recipe, meal or entry it changes.
     var recordID: UUID
     var isRecipe: Bool
     var payload: Data

@@ -51,6 +51,44 @@ enum Wire {
         var mealId: UUID
     }
 
+    /// A small record that stands on its own: something to buy, or a planned meal. The last change wins.
+    struct SaveEntry<Content: Encodable>: Encodable {
+        /// "grocery.save" or "plan.save"
+        var type: String
+        var id: UUID
+        var entryId: UUID
+        var schema: Int
+        var content: Content
+        var updatedAt: Int
+    }
+
+    struct DeleteEntry: Encodable {
+        let type = "entry.delete"
+        var id: UUID
+        var entryId: UUID
+    }
+
+    enum EntryType: String, Codable { case grocery, plan }
+
+    struct GroceryContent: Codable {
+        var name: String
+        var amount: String
+        var aisle: Aisle
+        var checked: Bool
+        var recipeId: UUID?
+        var recipeTitle: String?
+        var planId: UUID?
+        var addedAt: Int
+    }
+
+    struct PlanContent: Codable {
+        var day: Day
+        var recipeId: UUID?
+        var title: String
+        var servings: Int?
+        var groceriesAdded: Bool
+    }
+
     struct MealContent: Codable {
         var recipeId: UUID?
         var versionId: UUID?
@@ -88,6 +126,7 @@ enum Wire {
         case meal(Meal)
         case photo(Photo)
         case publication(Publication)
+        case entry(Entry)
         /// From a newer server. Ignored; the next app version pulls everything again.
         case unknown
 
@@ -100,6 +139,7 @@ enum Wire {
             case "meal": self = .meal(try Meal(from: decoder))
             case "photo": self = .photo(try Photo(from: decoder))
             case "publication": self = .publication(try Publication(from: decoder))
+            case "entry": self = try Entry(reading: decoder).map { .entry($0) } ?? .unknown
             default: self = .unknown
             }
         }
@@ -145,6 +185,39 @@ enum Wire {
             content = try? values.decode(MealContent.self, forKey: .content)
             updatedAt = try values.decode(Int.self, forKey: .updatedAt)
             deletedAt = try values.decodeIfPresent(Int.self, forKey: .deletedAt)
+        }
+    }
+
+    struct Entry {
+        enum Content {
+            case grocery(GroceryContent)
+            case plan(PlanContent)
+            /// A deleted one is emptied after a while.
+            case erased
+        }
+
+        var id: UUID
+        var schema: Int
+        var content: Content
+        var updatedAt: Int
+        var deletedAt: Int?
+
+        private enum CodingKeys: CodingKey { case id, type, schema, content, updatedAt, deletedAt }
+
+        /// Nothing for a type that only a newer app knows.
+        init?(reading decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            guard let type = EntryType(rawValue: try values.decode(String.self, forKey: .type)) else { return nil }
+            id = try values.decode(UUID.self, forKey: .id)
+            schema = try values.decode(Int.self, forKey: .schema)
+            updatedAt = try values.decode(Int.self, forKey: .updatedAt)
+            deletedAt = try values.decodeIfPresent(Int.self, forKey: .deletedAt)
+            switch type {
+            case .grocery:
+                content = (try? values.decode(GroceryContent.self, forKey: .content)).map { .grocery($0) } ?? .erased
+            case .plan:
+                content = (try? values.decode(PlanContent.self, forKey: .content)).map { .plan($0) } ?? .erased
+            }
         }
     }
 

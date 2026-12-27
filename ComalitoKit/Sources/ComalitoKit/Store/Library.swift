@@ -37,7 +37,7 @@ import SwiftData
         container.mainContext.autosaveEnabled = false
     }
 
-    private static let schema = Schema(versionedSchema: StoreV1.self)
+    private static let schema = Schema(versionedSchema: StoreV2.self)
 
     // MARK: - Recipes
 
@@ -414,7 +414,7 @@ import SwiftData
         queue(change, id: change.id, recordID: meal.id, isRecipe: false)
     }
 
-    private func queue(_ change: some Encodable, id: UUID, recordID: UUID, isRecipe: Bool) {
+    func queue(_ change: some Encodable, id: UUID, recordID: UUID, isRecipe: Bool) {
         guard accountID != nil else { return }
         var last = FetchDescriptor<OutboxRecord>(sortBy: [SortDescriptor(\.order, order: .reverse)])
         last.fetchLimit = 1
@@ -435,6 +435,7 @@ import SwiftData
         where meal.schema <= SyncSchema.current && meal.deletedAt == nil {
             queue(save: meal)
         }
+        queueKitchen()
         try commit()
     }
 
@@ -510,6 +511,7 @@ import SwiftData
             copy.recipeID = old.recipeID
             context.insert(copy)
         }
+        absorbKitchen(of: other)
         try commit()
         try other.erase()
     }
@@ -521,6 +523,8 @@ import SwiftData
         try context.delete(model: MealRecord.self)
         try context.delete(model: PhotoRecord.self)
         try context.delete(model: MemoRecord.self)
+        try context.delete(model: GroceryRecord.self)
+        try context.delete(model: PlanRecord.self)
         try context.delete(model: OutboxRecord.self)
         try context.delete(model: SyncRecord.self)
         try context.save()
@@ -573,6 +577,7 @@ extension Library {
             try context.delete(model: VersionRecord.self, where: #Predicate { $0.recipeID == id })
             context.delete(recipe)
         }
+        eraseOldEntries(before: cutoff)
         try context.save()
     }
 }
