@@ -43,7 +43,12 @@ The memo is a saved job, `recorded → transcribed → drafted → reviewed`, so
    - Apple's safety filter sometimes refuses ordinary kitchen talk, such as "take off their tails, rinse them and put them in". The permissive guardrails only apply to plain text answers, not to structured ones.
    - A part that is refused or doesn't finish is halved, down to one sentence. That sentence is reworded neutrally as plain text and tried again, or else kept as a step exactly as it was said.
 5. Check it against the transcript. Remove anything that was never said. Flag amounts that came from a self-correction.
-6. The user reviews the draft. A flagged line can play the moment in the recording it came from.
+6. Settle the dish's name (`DishName`), in this order:
+   - What was said. A title counts only if its words appear together in the transcript. If the first title doesn't, the model is asked once per part what the speaker calls the dish, and that answer needs words such as "this is" or "así queda" before it. Otherwise a side dish becomes the name.
+   - What an imported recording was called, unless a phone made it up: "New Recording 12", a date, an address. It waits in the memo's draft until the recipe is written. If it shares no word with the recipe, it is marked to check.
+   - The model's suggestion, always marked to check.
+   - A misheard name still counts as said, because it is only compared with the transcript.
+7. The user reviews the draft. A flagged line can play the moment in the recording it came from.
 
 If Foundation Models can't be used, the app says why: this iPhone doesn't have them, they are switched off, still downloading, or couldn't write this recording. The middle two continue by themselves once that changes. In every case it offers to send the **transcript** to our server, after asking permission. If that is declined or fails, it opens the editor with the transcript alongside. Audio is never sent to our servers.
 

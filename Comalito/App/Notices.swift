@@ -25,10 +25,10 @@ enum Notices {
         if memo.stage == .drafted, let draft = memo.draft {
             content.title = draft.content.title.nonEmptyTitle ?? String(localized: "Your recipe")
             content.body =
-                switch draft.flags.count {
+                switch draft.checks {
                 case 0: String(localized: "Your recipe is ready to check.")
                 case 1: String(localized: "Your recipe is ready, with 1 line to check.")
-                default: String(localized: "Your recipe is ready, with \(draft.flags.count) lines to check.")
+                default: String(localized: "Your recipe is ready, with \(draft.checks) lines to check.")
                 }
         } else if isPaused {
             content.title = String(localized: "Your recipe isn’t finished")

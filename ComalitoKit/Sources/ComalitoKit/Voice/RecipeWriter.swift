@@ -63,7 +63,19 @@ public enum RecipeWriter {
                             }
                         }
                     }
-                    continuation.yield(ids.apply(to: checker.check(whole)))
+                    var draft = checker.check(whole)
+                    if !draft.isEmpty, draft.nameCheck != nil || draft.content.title.isEmpty,
+                        let name = try await nameSaid(
+                            in: split(resolved.text),
+                            foods: draft.content.ingredients,
+                            checker
+                        )
+                    {
+                        whole.title = name
+                        draft = checker.check(whole)
+                        draft.nameCheck = nil
+                    }
+                    continuation.yield(ids.apply(to: draft))
                     continuation.finish()
                 } catch is CancellationError {
                     continuation.finish(throwing: CancellationError())
@@ -193,6 +205,36 @@ public enum RecipeWriter {
         } catch  where isAboutTheWords(error) {}
         try Task.checkCancellation()
         return WrittenRecipe(steps: [.init(text: sentence)])
+    }
+
+    /// Looks for the dish's name in the whole recording, since people often say it only at the end.
+    private static func nameSaid(
+        in parts: [String],
+        foods: [Ingredient],
+        _ checker: DraftChecker
+    ) async throws -> String? {
+        for part in parts {
+            do {
+                let session = LanguageModelSession(
+                    model: model,
+                    instructions: """
+                        The user gives a speech-to-text transcript of someone explaining a recipe aloud. What does the \
+                        speaker call the finished dish? Answer with only that name, in the speaker's exact words and \
+                        language. If the speaker never says what the dish is called, answer NONE.
+                        """
+                )
+                let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 40)
+                let answer = try await session.respond(to: part, options: options).content
+                if let name = DishName.answer(answer), checker.isNameSaid(name, foods: foods, mustBeIntroduced: true) {
+                    return name
+                }
+            } catch {
+                // The recipe is already written. Its name can be checked by hand.
+                log.notice("Couldn't look for a name: \(String(reflecting: error), privacy: .public)")
+            }
+            try Task.checkCancellation()
+        }
+        return nil
     }
 
     private static func name(of language: String) -> String { language.hasPrefix("es") ? "Spanish" : "English" }

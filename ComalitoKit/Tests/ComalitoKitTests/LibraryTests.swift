@@ -215,6 +215,20 @@ func arroz(_ title: String = "Arroz con pollo", garlic: String = "4") -> RecipeC
         #expect(memo.problem == nil)
     }
 
+    @Test func `an imported recording keeps its name until the recipe needs it`() async throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        try library.addMemo(id, duration: 60, name: "arroz_de_papá")
+        #expect(library.memo(id)?.draft?.content.title == "Arroz de papá")
+
+        let draft = RecipeDraft(content: arroz(), nameCheck: .suggested)
+        let words = Transcript(text: "dos tazas de arroz", language: "es")
+        MemoPipeline(library: library, models: .init(listen: hear(words), write: write(draft))).process(id)
+        let memo = try await settled(id, in: library) { $0.stage == .drafted }
+        #expect(memo.draft?.content.title == "Arroz de papá")
+        #expect(memo.draft?.content.ingredients == draft.content.ingredients)
+    }
+
     @Test func `keeps the words when the recipe can't be written here`() async throws {
         let library = try temporaryLibrary()
         let id = UUID()

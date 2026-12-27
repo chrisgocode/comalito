@@ -185,3 +185,76 @@ import Testing
         #expect(draft.isEmpty)
     }
 }
+
+@Suite struct DishNameTests {
+    @Test(arguments: [
+        // Said, title, foods, whether the title is a name the speaker gave it
+        ("So this is my mom's arroz con pollo. Take the chicken", "Arroz con pollo", ["arroz", "pollo"], true),
+        ("Esta es la receta del pollo. Agarras seis piezas de pollo", "Pollo", ["pollo"], true),
+        ("Vamos a hacer calabacitas con queso", "Calabacitas con queso", ["calabacitas", "queso"], true),
+        ("Brown the beef. Serve the Sunday gravy over rice", "Sunday gravy", ["beef", "rice"], true),
+        ("Cook the chicken with rice and salt", "Chicken with rice", ["chicken", "rice"], false),
+        ("Agarras seis piezas de pollo con ajo", "Receta de pollo", ["pollo", "ajo"], false),
+        ("Agarras seis piezas de pollo y dos zanahorias", "Pollo con verduras", ["pollo", "zanahorias"], false),
+    ])
+    func `marks a name that nobody said`(said: String, title: String, foods: [String], isSaid: Bool) {
+        let written = WrittenRecipe(title: title, ingredients: foods.map { .init(name: $0) })
+        let draft = RecipeWriter.check(written, against: Transcript(text: said, language: "es"))
+        #expect(draft.nameCheck == (isSaid ? nil : .suggested))
+    }
+
+    @Test func `a name found by asking has to be introduced`() {
+        let keys = "luego la salsa verde encima y asi queda el pollo de mi tia".split(separator: " ").map(String.init)
+        #expect(!DishName.isSaid("Salsa verde", in: keys, foods: [], mustBeIntroduced: true))
+        #expect(DishName.isSaid("Pollo de mi tía", in: keys, foods: ["pollo"], mustBeIntroduced: true))
+    }
+
+    @Test(
+        arguments: [
+            ("El pollo guisado de mi tía.", "Pollo guisado de mi tía"), ("“Sunday gravy”", "Sunday gravy"),
+            ("NONE", nil), ("None.", nil), ("", nil),
+            ("The speaker never really says what the dish that they are making is called", nil),
+        ] as [(String, String?)]
+    )
+    func `reads the answer`(text: String, name: String?) { #expect(DishName.answer(text) == name) }
+
+    @Test(
+        arguments: [
+            ("Pollo de mamá", "Pollo de mamá"), ("rice_from_papá", "Rice from papá"), ("Tres leches 2", "Tres leches"),
+            ("Mole (1)", "Mole"), ("Birria 2024-05-01", "Birria"), ("Caldo copy", "Caldo"),
+            ("7 layer dip", "7 layer dip"),
+            ("New Recording 12", nil), ("Nueva grabación", nil), ("Recording", nil), ("Nota de voz 3", nil),
+            ("PTT-20240501-WA0003", nil), ("WhatsApp Audio 2024-05-01 at 10.32.11", nil), ("AUD-20240501-WA0003", nil),
+            ("8F14E45F-CEEA-467F-A0E6-1B2C3D4E5F60", nil), ("20240501 103211", nil), ("1284 Elm St", nil),
+            ("Calle Hidalgo", nil), ("Elm Street 4", nil), ("", nil),
+        ] as [(String, String?)]
+    )
+    func `tells a chosen name from one the phone made up`(file: String, name: String?) {
+        #expect(DishName.fromFile(file) == name)
+    }
+
+    @Test func `the recording's name comes after a said one and before a suggestion`() {
+        let content = RecipeContent(title: "Pollo con papas", ingredients: [Ingredient(amount: "6", name: "pollo")])
+        var said = RecipeDraft(content: content)
+        said.use(recordingName: "Pollo de mamá")
+        #expect(said.content.title == "Pollo con papas")
+
+        var fitting = RecipeDraft(content: content, nameCheck: .suggested)
+        fitting.use(recordingName: "Pollo de mamá")
+        #expect((fitting.content.title, fitting.nameCheck) == ("Pollo de mamá", nil))
+
+        // It may be where it was recorded.
+        var unclear = RecipeDraft(content: content, nameCheck: .suggested)
+        unclear.use(recordingName: "Casa de mamá")
+        #expect(unclear.content.title == "Casa de mamá")
+        #expect(unclear.nameCheck == .fromRecording(suggestion: "Pollo con papas"))
+        #expect(unclear.checks == 1)
+    }
+
+    @Test func `opens drafts from before names were checked`() throws {
+        let old =
+            #"{"content":{"title":"Mole","ingredients":[],"steps":[],"notes":"","rim":"bean"},"flags":[],"isByHand":false}"#
+        let draft = try #require(JSON.decode(RecipeDraft.self, from: Data(old.utf8)))
+        #expect((draft.content.title, draft.nameCheck) == ("Mole", nil))
+    }
+}

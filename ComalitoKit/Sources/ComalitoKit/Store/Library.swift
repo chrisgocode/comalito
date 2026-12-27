@@ -271,9 +271,15 @@ import SwiftData
 
     public func memoURL(_ id: UUID) -> URL { folder.appending(path: "memos/\(id.uuidString.lowercased()).m4a") }
 
-    /// Registers a recording that is already at `memoURL(id)`.
-    public func addMemo(_ id: UUID, duration: TimeInterval) throws {
-        context.insert(MemoRecord(id: id, duration: duration))
+    /// Registers a recording that is already at `memoURL(id)`. `name` is what someone called its file.
+    public func addMemo(_ id: UUID, duration: TimeInterval, name: String? = nil) throws {
+        let memo = MemoRecord(id: id, duration: duration)
+        if let name = name.flatMap(DishName.fromFile) {
+            // The first thing known about the recipe.
+            memo.draft = RecipeDraft(content: RecipeContent())
+            memo.draft?.use(recordingName: name)
+        }
+        context.insert(memo)
         try context.save()
     }
 
@@ -295,12 +301,18 @@ import SwiftData
     }
 
     /// Keeps what was checked so far, for closing the draft and finishing later.
-    public func keepDraft(_ id: UUID, _ content: RecipeContent, openFlags: [RecipeDraft.Flag]) throws {
+    public func keepDraft(
+        _ id: UUID,
+        _ content: RecipeContent,
+        openFlags: [RecipeDraft.Flag],
+        nameCheck: RecipeDraft.NameCheck? = nil
+    ) throws {
         try updateMemo(id) {
             // Already saved as a recipe, or still being written.
             guard $0.stage == .drafted, var draft = $0.draft else { return }
             draft.content = content
             draft.flags = openFlags
+            draft.nameCheck = nameCheck
             if draft != $0.draft { $0.draft = draft }
         }
     }

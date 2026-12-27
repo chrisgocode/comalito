@@ -26,7 +26,7 @@ struct DraftChecker {
     /// `finished` is false while the model is still writing: the lines are checked, but nothing is flagged as missing.
     func check(_ written: WrittenRecipe, finished: Bool = true) -> RecipeDraft {
         var content = RecipeContent()
-        content.title = written.title.trimmed(to: 200)
+        content.title = DishName.tidied(written.title)
         content.servings = servings(written.servings)
         let from = written.from.trimmed(to: 100)
         content.from = !from.isEmpty && wasSaid(from) ? from : nil
@@ -61,7 +61,12 @@ struct DraftChecker {
         content.steps = written.steps.compactMap(step)
         content.notes = notes(written.notes, besides: content.steps)
         content.rim = .suggested(title: content.title, ingredients: content.ingredients)
-        return RecipeDraft(content: content, flags: flags)
+        let isNamed = !finished || content.title.isEmpty || isNameSaid(content.title, foods: content.ingredients)
+        return RecipeDraft(content: content, flags: flags, nameCheck: isNamed ? nil : .suggested)
+    }
+
+    func isNameSaid(_ name: String, foods: [Ingredient], mustBeIntroduced: Bool = false) -> Bool {
+        DishName.isSaid(name, in: keys, foods: foods.map(\.name), mustBeIntroduced: mustBeIntroduced)
     }
 
     private func ingredient(_ item: WrittenRecipe.Ingredient, _ spoken: SpokenIngredients) -> Ingredient? {

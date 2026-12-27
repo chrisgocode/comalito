@@ -178,7 +178,7 @@ import UIKit
             let hasAccess = url.startAccessingSecurityScopedResource()
             defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
             do {
-                try await library.addMemo(id, from: url)
+                try await library.addMemo(id, from: url, name: url.deletingPathExtension().lastPathComponent)
                 write(id)
                 isImporting = false
                 talk = .memo(id)

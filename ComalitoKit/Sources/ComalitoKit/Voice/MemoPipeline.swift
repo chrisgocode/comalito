@@ -244,6 +244,8 @@ import Observation
     private func finish(_ id: UUID, with draft: RecipeDraft) {
         // Not saving leaves the memo at the stage before, which the next launch repeats.
         try? library.updateMemo(id) {
+            var draft = draft
+            draft.use(recordingName: $0.draft?.recordingName)
             $0.draft = draft
             $0.problem = draft.isEmpty ? .nothingHeard : nil
             if !draft.isEmpty { $0.stage = .drafted }
@@ -268,7 +270,9 @@ import Observation
     /// Opens an empty draft, for writing it by hand beside the words.
     public func writeByHand(_ id: UUID) throws {
         try library.updateMemo(id) {
-            $0.draft = RecipeDraft(content: RecipeContent(), isByHand: true)
+            var draft = RecipeDraft(content: RecipeContent(), isByHand: true)
+            draft.use(recordingName: $0.draft?.recordingName)
+            $0.draft = draft
             $0.problem = nil
             $0.stage = .drafted
         }

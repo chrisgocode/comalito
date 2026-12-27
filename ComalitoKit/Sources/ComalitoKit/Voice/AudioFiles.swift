@@ -63,10 +63,10 @@ public enum AudioFiles {
 }
 
 extension Library {
-    /// Compresses audio into the library and starts its record.
-    public func addMemo(_ id: UUID, from source: URL) async throws {
+    /// Compresses audio into the library and starts its record. `name` is what someone called the file.
+    public func addMemo(_ id: UUID, from source: URL, name: String? = nil) async throws {
         let duration = try await AudioFiles.compress(source, to: memoURL(id))
-        try addMemo(id, duration: duration)
+        try addMemo(id, duration: duration, name: name)
     }
 
     /// Finds recordings that were cut off by a crash or a flat battery, and keeps them.
