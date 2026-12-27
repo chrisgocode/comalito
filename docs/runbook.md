@@ -19,11 +19,11 @@ Run the commands from `backend/`. Replace `sandbox` with `production` as needed.
 
 ## TestFlight
 
-`make testflight`, from the repository root, archives a release build that uses the sandbox and uploads it. App Store Connect picks the build number.
+`make testflight`, from the repository root, archives a release build that uses the sandbox and uploads it. App Store Connect picks the build number. If only the upload failed, `scripts/testflight.sh --upload-only` sends the same archive again.
 
 It needs, once:
 
-1. Your Apple account in Xcode, Settings, Accounts. Xcode then registers the bundle ID with Sign in with Apple and Associated Domains, and makes the certificate and profile.
+1. Your Apple account in Xcode, Settings, Accounts. Xcode then registers the bundle ID with Sign in with Apple and Associated Domains, and makes the certificate and profile. To avoid depending on Xcode staying signed in, use an App Store Connect API key instead: `ASC_ENV_FILE=<file> make testflight`. The key needs the Admin role. With a lower one Apple refuses the distribution certificate ("Cloud signing permission error").
 2. An app record in App Store Connect for `com.chrisgo.comalito`. It exists: "Comal", 6852614740. Apple has no API for this step.
 
 Sandbox accounts and public recipes are separate from production and do not move over.

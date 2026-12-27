@@ -32,6 +32,4 @@ server: ## Run the backend locally on port 8787
 	cd backend && bun run migrate:local && bun run dev
 
 testflight: ## Archive a release build that uses the sandbox and upload it to TestFlight
-	rm -rf build/TestFlight
-	xcodebuild archive -project Comalito.xcodeproj -scheme Comalito -destination 'generic/platform=iOS' -archivePath build/TestFlight/Comalito.xcarchive -derivedDataPath build -allowProvisioningUpdates -quiet COMALITO_API_URL=https://comalito-sandbox.chrisgo.dev
-	xcodebuild -exportArchive -archivePath build/TestFlight/Comalito.xcarchive -exportOptionsPlist Config/TestFlight.plist -exportPath build/TestFlight -allowProvisioningUpdates
+	scripts/testflight.sh
