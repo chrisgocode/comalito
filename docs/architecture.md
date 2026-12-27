@@ -2,6 +2,8 @@
 
 Comal is a native iPhone app that owns the user's recipes, plus a small Cloudflare backend for sync and sharing. Evidence for the choices is in [research.md](research.md).
 
+Proposed next, not built: [sharing a household](household.md).
+
 ## Principles
 
 1. **The phone is the source of truth.** Everything except the social tab works offline and signed out, once the speech model for your language has downloaded.
