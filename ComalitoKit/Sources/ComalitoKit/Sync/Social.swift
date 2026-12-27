@@ -116,11 +116,6 @@ extension API {
         return reply.people
     }
 
-    public func blocked() async throws -> [Person] {
-        let reply: People = try await get("/v1/people/blocked")
-        return reply.people
-    }
-
     public func profile(_ id: UUID, before cursor: Int? = nil) async throws -> Profile {
         try await get("/v1/people/\(id)", before(cursor))
     }

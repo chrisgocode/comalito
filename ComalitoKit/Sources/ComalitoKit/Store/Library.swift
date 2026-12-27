@@ -36,6 +36,12 @@ import SwiftData
         container.mainContext.autosaveEnabled = false
     }
 
+    /// Nothing was ever saved here.
+    public var isEmpty: Bool {
+        first(FetchDescriptor<RecipeRecord>()) == nil && first(FetchDescriptor<MealRecord>()) == nil
+            && first(FetchDescriptor<MemoRecord>()) == nil
+    }
+
     // MARK: - Recipes
 
     /// Saves an edit, or a new recipe when `id` is new. Returns the new version's ID, or nothing if it changed nothing.

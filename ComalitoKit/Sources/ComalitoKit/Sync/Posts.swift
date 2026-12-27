@@ -141,16 +141,20 @@ extension API {
         try await call("DELETE", "/v1/posts/\(post)/replies/\(id)")
     }
 
-    /// Some have no public name yet.
-    public func followers() async throws -> [Post.Author] {
-        struct Follower: Decodable {
+    public func followers() async throws -> [Post.Author] { try await people("/v1/people/followers") }
+
+    public func blocked() async throws -> [Post.Author] { try await people("/v1/people/blocked") }
+
+    /// People who may have no public name yet.
+    private func people(_ path: String) async throws -> [Post.Author] {
+        struct Known: Decodable {
             var id: UUID
             var name: String?
             var handle: String?
             var following: Bool?
         }
-        struct Reply: Decodable { var people: [Follower] }
-        let reply: Reply = try await get("/v1/people/followers")
+        struct Reply: Decodable { var people: [Known] }
+        let reply: Reply = try await get(path)
         return reply.people.map {
             Post.Author(id: $0.id, name: $0.name, handle: $0.handle, following: $0.following ?? false)
         }
