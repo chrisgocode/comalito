@@ -16,12 +16,7 @@ public struct Amount: Hashable, Sendable {
     }
 
     public init?(_ text: String) {
-        // "200g" and "2-3" are written without spaces.
-        let spaced =
-            text
-            .replacing(/(\d)\s*[-–]\s*(\d)/) { "\($0.1) – \($0.2)" }
-            .replacing(/([\d¼½¾⅓⅔⅛⅜⅝⅞])([a-zA-Z]+)/) { "\($0.1) \($0.2)" }
-        let words = spaced.split(separator: " ").map(String.init)
+        let words = Self.spaced(text).split(separator: " ").map(String.init)
         let keys = words.map { $0 == "–" ? "–" : Words.key($0) }
         guard let (low, used) = SpokenNumber.read(keys[...]), low > 0 else { return nil }
         self.low = low
@@ -33,6 +28,12 @@ public struct Amount: Hashable, Sendable {
             rest += 1 + more
         }
         unit = words.dropFirst(rest).joined(separator: " ")
+    }
+
+    /// "200g" and "2-3" are written without spaces.
+    static func spaced(_ text: String) -> String {
+        text.replacing(/(\d)\s*[-–]\s*(\d)/) { "\($0.1) – \($0.2)" }
+            .replacing(/([\d¼½¾⅓⅔⅛⅜⅝⅞])([a-zA-Z]+)/) { "\($0.1) \($0.2)" }
     }
 
     /// The number alone, with kitchen fractions: "1½", "2–3".
