@@ -12,7 +12,19 @@ extension Ingredient {
             text.replaceSubrange(start, with: ", ")
         }
         text = text.replacing("((", with: "(").replacing("))", with: ")")
+            // Points at something further down the page, which isn't saved.
+            .replacing(/\s*\((?:see\s+)?(?:recipe\s+)?notes?(?:\s*\d+)?\)/.ignoresCase(), with: "")
+        while text.count(where: { $0 == ")" }) > text.count(where: { $0 == "(" }), let end = text.lastIndex(of: ")") {
+            text.remove(at: end)
+        }
         var aside = ""
+        // "750 g - 1.2 kg skirt steak"
+        if let match = text.firstMatch(of: /^(\d+)\s?(g|ml)\s?[-–]\s?(\d+(?:\.\d+)?)\s?(g|kg|ml|l)\b/),
+            let high = Double(match.3)
+        {
+            let isSmall = match.4 == match.2
+            text = "\(match.1)–\(Int(isSmall ? high : high * 1000)) \(match.2)" + text[match.range.upperBound...]
+        }
         // "200g/7oz spaghetti": one is enough to cook with, the other is kept.
         if let match = text.firstMatch(
             of: /^(\d+(?:[.,]\d+)?)\s?(g|kg|ml|l)\s?\/\s?(\d[^\s]*(?:\s(?:oz|lb|fl oz|cups?|pints?)\b)?)\s/
@@ -60,11 +72,14 @@ extension Ingredient {
                 unit = plain.lowercased()
             }
             if !unit.isEmpty { words.removeFirst() }
+            // Written out, they are wider than their column.
+            unit = ["teaspoon": "tsp", "tablespoon": "tbsp"][Words.stem(unit)] ?? unit
         }
-        // "¼ cup / 65 ml"
+        // "¼ cup / 65 ml", "750 g / 1.5 – 2 lb"
         if words.count > 3, words[0] == "/", SpokenNumber.read([words[1]]) != nil {
-            aside += " (\(words[1]) \(words[2]))"
-            words.removeFirst(3)
+            let length = words.count > 5 && words[2] == "–" ? 5 : 3
+            aside += " (\(words[1..<length].joined(separator: " ").replacing(" – ", with: "–")))"
+            words.removeFirst(length)
         }
         // "1 cup plus 2 tablespoons"
         if words.count > 3, ["plus", "minus", "+"].contains(words[0].lowercased()),

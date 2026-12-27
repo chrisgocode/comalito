@@ -10,8 +10,14 @@ enum SeenText {
         var pages: [String] = []
         for photo in photos {
             try Task.checkCancellation()
-            let pictured = try await RecognizeDocumentsRequest().perform(on: photo)
-            pages.append(pictured.map(\.document.text.transcript).joined(separator: "\n"))
+            // Keeps columns and lists together, but finds nothing on some photos that aren't a flat page.
+            let documents = try? await RecognizeDocumentsRequest().perform(on: photo)
+            var text = documents?.map(\.document.text.transcript).joined(separator: "\n") ?? ""
+            if text.isEmpty {
+                let lines = try await RecognizeTextRequest().perform(on: photo)
+                text = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+            }
+            pages.append(text)
         }
         return pages.joined(separator: "\n")
     }

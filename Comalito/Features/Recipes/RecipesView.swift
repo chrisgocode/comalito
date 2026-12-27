@@ -88,7 +88,9 @@ struct RecipesView: View {
                 }
             }
             Menu("Add", systemImage: "plus") {
-                Button("Import memo", systemImage: "waveform") { model.isImporting = true }
+                Button("From a link", systemImage: "link") { model.adding = .link }
+                Button("From photos or video", systemImage: "photo") { model.adding = .photos }
+                Button("Import memo", systemImage: "waveform") { model.adding = .memo }
                 Button("Type", systemImage: "keyboard") { isTyping = true }
             }
             NavigationLink(value: Destination.profile) { Label("You", systemImage: "person") }
@@ -177,7 +179,7 @@ private struct MemoRow: View {
         } label: {
             HStack(spacing: 14) {
                 Group {
-                    if work != nil { SmallBurner() } else { Image(systemName: "waveform").font(.title3) }
+                    if work != nil { SmallBurner() } else { Image(systemName: memo.icon).font(.title3) }
                 }
                 .frame(minWidth: 40)
                 VStack(alignment: .leading, spacing: 2) {
@@ -202,7 +204,7 @@ private struct MemoRow: View {
         // An imported recording has a name before its recipe does.
         let title = work?.draft?.content.title.nonEmptyTitle ?? memo.draft?.content.title.nonEmptyTitle
         if let title { return title }
-        return String(localized: "Recording, \(memo.duration.clock)")
+        return memo.placeholder
     }
 
     private var detail: LocalizedStringKey {
@@ -211,7 +213,8 @@ private struct MemoRow: View {
         case (_, .cannotWrite), (_, .writingFailed): "Needs you to continue"
         case (_, .appleIntelligenceOff): "Needs Apple Intelligence"
         case (_, .waitingForWriter): "Waiting for Apple Intelligence"
-        case (_, .nothingHeard): "No recipe in that recording"
+        case (_, .nothingHeard): memo.nothingFound
+        case (_, .cannotOpen): "The page didn’t open"
         case (_, .waitingForSpeechModel): "Waiting for the language download"
         default: "Not finished yet"
         }
@@ -267,18 +270,33 @@ private struct FirstRunView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 14)
-                HStack(spacing: 10) {
-                    Button("Import memo", systemImage: "waveform") { model.isImporting = true }
-                    Button("Type", systemImage: "keyboard", action: type)
+                Text("Or bring one in").type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 14)
+                ViewThatFits(in: .horizontal) {
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            link; photos
+                        }
+                        HStack(spacing: 8) {
+                            memo; typing
+                        }
+                    }
+                    VStack(spacing: 8) {
+                        link; photos; memo; typing
+                    }
                 }
                 .buttonStyle(.secondaryFill)
-                .padding(.top, 14)
+                .padding(.top, 8)
             }
             .padding(.horizontal, Space.margin)
             .padding(.top, 12)
         }
         .scrollBounceBehavior(.basedOnSize)
     }
+
+    private var link: some View { Button("Link", systemImage: "link") { model.adding = .link } }
+    private var photos: some View { Button("Photos", systemImage: "photo") { model.adding = .photos } }
+    private var memo: some View { Button("Import memo", systemImage: "waveform") { model.adding = .memo } }
+    private var typing: some View { Button("Type", systemImage: "keyboard", action: type) }
 }
 
 struct DeletedRecipesView: View {

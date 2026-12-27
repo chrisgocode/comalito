@@ -16,7 +16,7 @@ struct AmountRow: View {
         Group {
             if !hasColumn {
                 nameAndNote
-            } else if typeSize.isAccessibilitySize || amount.count > 11 {
+            } else if typeSize.isAccessibilitySize || amount.count > 9 {
                 VStack(alignment: .leading, spacing: 2) {
                     amountText; nameAndNote
                 }
@@ -131,8 +131,11 @@ struct Message<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).type(.screenTitle).accessibilityAddTraits(.isHeader)
+            // Beside something flexible, the layout would rather cut the words short.
+            Text(title).type(.screenTitle).fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
             Text(text).type(.supporting).foregroundStyle(Color.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
             content
         }
         .foregroundStyle(Color.ink)

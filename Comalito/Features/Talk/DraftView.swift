@@ -41,10 +41,12 @@ struct DraftView: View {
 
     var body: some View {
         Group {
-            if isByHand, let transcript = memo.transcript {
+            if isByHand {
                 RecipeForm(content: $content)
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        SpokenWords(transcript: transcript, url: model.library.memoURL(memo.id))
+                        if let transcript = memo.transcript, !transcript.words.isEmpty {
+                            SpokenWords(transcript: transcript, url: sound)
+                        }
                     }
             } else {
                 draft
@@ -67,7 +69,9 @@ struct DraftView: View {
                     DeleteMemoButton(id: memo.id)
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) { play }
+            ToolbarItem(placement: .topBarTrailing) {
+                if let sound { play(sound) } else { PageLink(source: memo.source) }
+            }
         }
         .sheet(item: $editing, onDismiss: dropEmptyLines) { LineEditor(line: $0, content: $content) }
         .protectsEdits(isSaved && hasEdits)
@@ -103,8 +107,9 @@ struct DraftView: View {
         }
     }
 
-    private var play: some View {
-        let url = model.library.memoURL(memo.id)
+    private var sound: URL? { memo.hasSound ? model.library.memoURL(memo.id) : nil }
+
+    private func play(_ url: URL) -> some View {
         let isPlaying = model.player.isPlaying(url, from: 0)
         return Button(isPlaying ? "Stop" : "Hear the recording", systemImage: isPlaying ? "stop.fill" : "play.fill") {
             model.player.toggle(url)
@@ -120,6 +125,7 @@ struct DraftView: View {
                 if let nameCheck {
                     NameCheckView(
                         check: nameCheck,
+                        wasSaid: memo.isRecording,
                         keep: { self.nameCheck = nil },
                         use: { content.title = $0 },
                         change: { isNaming = true }
@@ -146,7 +152,8 @@ struct DraftView: View {
                                     flag: flag,
                                     line: $line,
                                     answered: $answered[line.id],
-                                    url: model.library.memoURL(memo.id)
+                                    wasSaid: memo.isRecording,
+                                    url: sound
                                 ) { editing = .ingredient(line) }
                             } else {
                                 Button {
@@ -198,12 +205,14 @@ struct DraftView: View {
                     SectionTitle("Notes").padding(.top, 22).padding(.bottom, 6)
                     Text(content.notes).type(.body)
                 }
-                if !isSaved, let draft = memo.draft, !draft.isByHand, draft.isFromServer != true {
+                if !isSaved, let draft = memo.draft, !draft.isByHand, draft.isFromServer != true,
+                    draft.isAsPublished != true
+                {
                     StatusBox(
                         icon: "arrow.trianglehead.2.clockwise",
                         title: "Not quite right?",
                         text:
-                            "Your iPhone wrote this. Comal’s server can write it again from your words. What you changed here is replaced."
+                            "Your iPhone wrote this. Comal’s server can write it again from the same words. What you changed here is replaced."
                     ) {
                         Button("Write it again") { model.writeAgain(memo.id) }.buttonStyle(.box).padding(.top, 8)
                     }
@@ -312,6 +321,7 @@ private struct AddLineButton: View {
 /// Under a name that nobody said. Editing the name answers it too.
 private struct NameCheckView: View {
     var check: RecipeDraft.NameCheck
+    var wasSaid: Bool
     var keep: () -> Void
     var use: (String) -> Void
     var change: () -> Void
@@ -320,6 +330,7 @@ private struct NameCheckView: View {
         VStack(alignment: .leading, spacing: 8) {
             Group {
                 switch check {
+                case .suggested where !wasSaid: Text("It had no name, so this is a suggestion.")
                 case .suggested: Text("The name wasn’t said, so this is a suggestion.")
                 case .fromRecording: Text("The name wasn’t said, so this is what the recording was called.")
                 }
@@ -350,7 +361,9 @@ private struct FlagView: View {
     @Binding var line: Ingredient
     /// The amount before it was answered.
     @Binding var answered: String?
-    var url: URL
+    var wasSaid: Bool
+    /// The recording, if there is one to play.
+    var url: URL?
     var edit: () -> Void
 
     var body: some View {
@@ -389,7 +402,8 @@ private struct FlagView: View {
                         Text(line.amount).font(.system(size: 28, weight: .semibold).width(.expanded))
                         Text(line.name).type(.dishName)
                     }
-                    Text("You didn’t say how much.").type(.supporting).foregroundStyle(Color.secondaryInk)
+                    Text(wasSaid ? "You didn’t say how much." : "It doesn’t say how much.").type(.supporting)
+                        .foregroundStyle(Color.secondaryInk)
                     moment
                     HStack(spacing: 8) {
                         Button("Add an amount", action: edit)
@@ -411,8 +425,25 @@ private struct FlagView: View {
     private var number: String { Amount(line.amount)?.number ?? line.amount }
 
     @ViewBuilder private var moment: some View {
-        if let moment = flag.moment {
+        if let moment = flag.moment { Moment(moment, url: url) }
+    }
+}
+
+/// The words a line came from. They can be heard if there is a recording.
+struct Moment: View {
+    var moment: SpokenMoment
+    var url: URL?
+
+    init(_ moment: SpokenMoment, url: URL?) {
+        self.moment = moment
+        self.url = url
+    }
+
+    var body: some View {
+        if let url {
             HearButton(text: "“\(moment.quote)”", time: moment.time, url: url, moment: moment.time)
+        } else {
+            Text("“\(moment.quote)”").type(.supporting).foregroundStyle(Color.secondaryInk)
         }
     }
 }
@@ -519,7 +550,7 @@ struct LineEditor: View {
 /// What was said, above the form. Tap a word to hear it from there.
 private struct SpokenWords: View {
     var transcript: Transcript
-    var url: URL
+    var url: URL?
 
     @Environment(Player.self) private var player
     @State private var isTyping = false
@@ -539,7 +570,8 @@ private struct SpokenWords: View {
         .environment(
             \.openURL,
             OpenURLAction { link in
-                guard let start = link.host().flatMap(Int.init), transcript.words.indices.contains(start) else {
+                guard let url, let start = link.host().flatMap(Int.init), transcript.words.indices.contains(start)
+                else {
                     return .discarded
                 }
                 player.toggle(url, from: max(0, transcript.words[start].start - 0.3))
@@ -555,6 +587,7 @@ private struct SpokenWords: View {
     }
 
     private var words: AttributedString {
+        guard url != nil else { return AttributedString(transcript.text) }
         var text = AttributedString()
         for (index, word) in transcript.words.enumerated() {
             var part = AttributedString(word.text)

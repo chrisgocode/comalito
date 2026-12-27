@@ -255,12 +255,13 @@ private struct MemoView: View {
                 case .nothingHeard: nothingHeard(memo)
                 case .cannotWrite, .appleIntelligenceOff, .waitingForWriter, .writingFailed:
                     CannotWriteView(memo: memo, problem: problem)
+                case .cannotOpen: cannotOpen(memo)
                 case .waitingForSpeechModel: waiting
                 }
             } else if model.session.memos.paused.contains(id) {
-                paused
+                paused(memo)
             } else {
-                WritingView(work: model.session.memos.work[id], url: model.library.memoURL(id))
+                WritingView(id: id, memo: memo, work: model.session.memos.work[id], url: model.library.memoURL(id))
             }
         }
         .sheet(isPresented: $isTyping, onDismiss: { dismiss() }) { NavigationStack { RecipeEditor(recipe: nil) } }
@@ -268,27 +269,35 @@ private struct MemoView: View {
 
     private func nothingHeard(_ memo: MemoRecord) -> some View {
         VStack(alignment: .leading, spacing: 18) {
-            Message(
-                title: "No recipe in that recording",
-                text:
-                    "Comal didn’t hear ingredients or steps. Move the phone closer and talk again, or type the recipe."
-            ) {}
+            Message(title: memo.nothingFound, text: memo.nothingFoundAdvice) {}
             if let words = memo.transcript?.text, !words.isEmpty {
                 Text("“\(words)”").type(.transcript).foregroundStyle(Color.secondaryInk).lineLimit(6)
             }
-            HearButton(
-                text: String(localized: "Hear the recording,"),
-                time: memo.duration,
-                url: model.library.memoURL(id)
-            )
-            Button("Type", systemImage: "keyboard") { isTyping = true }.buttonStyle(.secondaryFill)
+            if memo.hasSound {
+                HearButton(
+                    text: String(localized: "Hear the recording,"),
+                    time: memo.duration,
+                    url: model.library.memoURL(id)
+                )
+            }
+            if memo.isRecording {
+                Button("Type", systemImage: "keyboard") { isTyping = true }.buttonStyle(.secondaryFill)
+            } else {
+                PageLink(source: memo.source).buttonStyle(.secondaryFill)
+            }
         }
         .padding(Space.margin)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Stove(heat: .off) {
-                Button("Talk", systemImage: "microphone") {
-                    if model.save({ try model.session.memos.discard(id) }) { talkAgain() }
+                Group {
+                    if memo.isRecording {
+                        Button("Talk", systemImage: "microphone") {
+                            if model.save({ try model.session.memos.discard(id) }) { talkAgain() }
+                        }
+                    } else {
+                        writeYourself
+                    }
                 }
                 .buttonStyle(.ironMain).padding(.bottom, 10)
             }
@@ -296,10 +305,37 @@ private struct MemoView: View {
         .toolbar { ToolbarItem(placement: .cancellationAction) { DeleteMemoButton(id: id) } }
     }
 
-    private var paused: some View {
+    private var writeYourself: some View {
+        Button("Write it yourself") { model.save { try model.session.memos.writeByHand(id) } }
+    }
+
+    /// Many pages only open for people who signed in there.
+    private func cannotOpen(_ memo: MemoRecord) -> some View {
+        Message(
+            title: "That page didn’t open",
+            text:
+                "It may need an account, or be gone. Open it yourself and share a screenshot of the recipe with Comal, or write it beside the page."
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                PageLink(source: memo.source).buttonStyle(.secondaryFill)
+                Button("Try again") { model.write(id) }.buttonStyle(.secondaryFill)
+            }
+            .padding(.top, 8)
+        }
+        .padding(Space.margin)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Stove(heat: .off) { writeYourself.buttonStyle(.ironMain).padding(.bottom, 10) }
+        }
+        .toolbar { ToolbarItem(placement: .cancellationAction) { DeleteMemoButton(id: id) } }
+    }
+
+    private func paused(_ memo: MemoRecord?) -> some View {
         Message(
             title: "The recipe isn’t finished",
-            text: "Your iPhone stopped it halfway. Your recording is safe, and Comal goes on from where it was."
+            text: memo?.source?.kind == .link && memo?.stage == .recorded
+                ? "Comal couldn’t get to the page. The link is saved. Comal tries again when you open it with a connection."
+                : "Your iPhone stopped it halfway. Nothing is lost, and Comal goes on from where it was."
         ) {
             Button("Go on") { model.write(id) }.buttonStyle(.primary).padding(.top, 8)
         }
@@ -331,24 +367,42 @@ struct DeleteMemoButton: View {
 
     var body: some View {
         Button("Close", systemImage: "xmark") { isAsking = true }
-            .confirmationDialog("Keep this recording?", isPresented: $isAsking, titleVisibility: .visible) {
+            .confirmationDialog(
+                isRecording ? "Keep this recording?" : "Keep this for later?",
+                isPresented: $isAsking,
+                titleVisibility: .visible
+            ) {
                 Button("Keep for later") { dismiss() }
-                Button("Delete recording", role: .destructive) {
+                Button(isRecording ? "Delete recording" : "Delete", role: .destructive) {
                     if model.save({ try model.session.memos.discard(id) }) { dismiss() }
                 }
             } message: {
                 Text("It waits at the top of Recipes.")
             }
     }
+
+    private var isRecording: Bool { model.library.memo(id)?.isRecording ?? true }
+}
+
+/// Opens the page a recipe came from.
+struct PageLink: View {
+    var source: RecipeSource?
+
+    var body: some View {
+        if let url = source?.url { Link(destination: url) { Label("Open the page", systemImage: "safari") } }
+    }
 }
 
 /// For whoever wants to watch. First the words as they are heard, then the lines as they are written.
 /// The work goes on without this screen, and it says so.
 private struct WritingView: View {
+    var id: UUID
+    var memo: MemoRecord?
     /// Nothing for a moment after talking, while the recording is saved.
     var work: MemoPipeline.Work?
     var url: URL
 
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     /// People can say no to notifications. Then don't promise one.
@@ -393,6 +447,8 @@ private struct WritingView: View {
         .task {
             // Lets the screen be read before the system's question covers it. Someone who leaves sooner is asked at once.
             try? await Task.sleep(for: .seconds(1.5))
+            // A page can be ready before that. Then there is nothing to tell.
+            guard model.session.memos.work[id] != nil else { return }
             await Notices.ask()
             canNotify = await Notices.isAllowed
         }
@@ -401,8 +457,9 @@ private struct WritingView: View {
     private var title: LocalizedStringKey {
         switch work?.step {
         case .downloading: "Getting your iPhone ready to listen"
-        case .writing: "Writing down what you said"
-        default: "Listening to your recording"
+        case .writing: memo?.isRecording == false ? "Writing the recipe" : "Writing down what you said"
+        // Still being saved.
+        default: memo?.opening ?? "Getting it ready"
         }
     }
 
@@ -426,7 +483,7 @@ private struct WritingView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     FlaggedLine(line: line, old: old, size: typeSize.isAccessibilitySize ? 48 : 72, animates: true)
                     if let moment = flag.moment {
-                        HearButton(text: "“\(moment.quote)”", time: moment.time, url: url, moment: moment.time)
+                        Moment(moment, url: memo?.hasSound == false ? nil : url)
                     }
                 }
                 .padding(.vertical, 8)
@@ -498,8 +555,12 @@ private struct CannotWriteView: View {
                     }
                 }
                 if !model.usesServer {
-                    Text("Or let Comal’s server write it from your words. The recording stays on this iPhone.")
-                        .type(.body).foregroundStyle(Color.secondaryInk)
+                    Text(
+                        memo.hasSound
+                            ? "Or let Comal’s server write it from the words. The sound stays on this iPhone."
+                            : "Or let Comal’s server write it from these words."
+                    )
+                    .type(.body).foregroundStyle(Color.secondaryInk)
                     SectionTitle("What is sent")
                     Text(memo.transcript.map(RecipeWriter.wordsToSend) ?? "")
                         .type(.body)
@@ -540,15 +601,15 @@ private struct CannotWriteView: View {
     private var explanation: LocalizedStringKey {
         if model.usesServer {
             return
-                "Comal’s server didn’t answer. Your recording and its words are safe on this iPhone. Comal tries again when you open it, or now if you like."
+                "Comal’s server didn’t answer. What you saved is safe on this iPhone. Comal tries again when you open it, or now if you like."
         }
         return switch problem {
         case .appleIntelligenceOff:
             "Your iPhone needs it to write recipes. Turn it on in Settings, under Apple Intelligence & Siri. Comal goes on when you come back."
         case .waitingForWriter:
             "It’s downloading Apple Intelligence, which can take a while. Keep it on Wi-Fi and charging. Comal goes on when you open it again."
-        case .writingFailed: "Your words and your recording are safe."
-        default: "It needs an iPhone that has Apple Intelligence. Your words and your recording are safe."
+        case .writingFailed: "Nothing is lost."
+        default: "It needs an iPhone that has Apple Intelligence. Nothing is lost."
         }
     }
 

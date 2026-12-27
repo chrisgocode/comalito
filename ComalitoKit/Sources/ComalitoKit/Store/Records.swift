@@ -237,6 +237,9 @@ public struct PhotoCrop: Codable, Hashable, Sendable {
         stageName = Stage.recorded.rawValue
     }
 
+    /// Whether there is something to play. Pages, photos and silent videos have no sound.
+    public var hasSound: Bool { duration > 0 }
+
     public internal(set) var stage: Stage {
         get { Stage(rawValue: stageName) ?? .recorded }
         set { stageName = newValue.rawValue }

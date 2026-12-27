@@ -210,9 +210,10 @@ import Observation
     /// Goes as far as it can. False if it is worth trying again.
     private func advance(_ id: UUID) async -> Bool {
         do {
-            if library.memo(id)?.stage == .recorded {
-                switch library.memo(id)?.draft?.source?.kind {
+            if let memo = library.memo(id), memo.stage == .recorded {
+                switch memo.draft?.source?.kind {
                 case .link, .photo, .words: try await read(id)
+                case .video where !memo.hasSound: try await read(id)
                 case .video, nil: try await listen(to: id)
                 }
             }

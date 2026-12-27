@@ -2,6 +2,7 @@ import ComalitoKit
 import Observation
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// What the whole app shares: the session, what is on top, and what to do after signing in.
 @Observable final class AppModel {
@@ -34,6 +35,11 @@ import UIKit
         var then: () async -> Void = {}
     }
 
+    enum Adding: String, Identifiable {
+        case link, photos, memo
+        var id: String { rawValue }
+    }
+
     struct Cooking: Identifiable, Hashable {
         var recipeID: UUID
         var step: Int?
@@ -56,7 +62,8 @@ import UIKit
     }
     var signIn: SignIn?
     var cooking: Cooking?
-    var isImporting = false
+    /// The sheet for bringing in a recipe that is somewhere else.
+    var adding: Adding?
     /// A recipe opened from a link.
     var linkedRecipe: LinkedRecipe?
     var problem: LocalizedStringKey?
@@ -124,7 +131,7 @@ import UIKit
         if case .new = talk, openMemo == nil { return }
         section = .recipes
         cooking = nil
-        isImporting = false
+        adding = nil
         talk = .memo(id)
     }
 
@@ -192,11 +199,11 @@ import UIKit
     /// Sheets and full screens that are open, innermost last. Only the innermost can present something.
     var messageHosts: [UUID] = []
 
-    /// Opens `/r/<recipe>` links and audio files sent from other apps.
+    /// Opens `/r/<recipe>` links and files sent from other apps.
     func open(_ url: URL) {
         guard unsaved.isEmpty else { return afterEdits = { [weak self] in self?.open(url) } }
         if url.isFileURL {
-            importMemo(from: url)
+            importFile(url)
         } else if url.pathComponents.count == 3, url.pathComponents[1] == "r",
             let id = UUID(uuidString: url.pathComponents[2])
         {
@@ -204,18 +211,80 @@ import UIKit
         }
     }
 
-    func importMemo(from url: URL) {
+    // MARK: - Recipes from somewhere else
+
+    /// Reads a page, photos or words, and shows it.
+    func add(_ source: RecipeSource, photos: [Data] = []) {
         let id = UUID()
+        guard save({ try library.addMemo(id, from: source, photos: photos) }) else { return }
+        show(id)
+    }
+
+    /// Imports a sound or video file from Files or another app.
+    func importFile(_ url: URL) {
         Task {
             let hasAccess = url.startAccessingSecurityScopedResource()
             defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+            if UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true {
+                return await importVideo(url)
+            }
+            let id = UUID()
             do {
                 try await library.addMemo(id, from: url, name: url.deletingPathExtension().lastPathComponent)
-                write(id)
-                isImporting = false
-                talk = .memo(id)
+                show(id)
             } catch {
-                problem = "Comal couldn’t read that recording."
+                problem = "Comal couldn’t read that file."
+            }
+        }
+    }
+
+    /// Reading what a video shows takes a while, so its screen opens first.
+    func importVideo(_ url: URL) async {
+        let id = UUID()
+        adding = nil
+        talk = .memo(id)
+        do {
+            try await library.addVideo(id, from: url)
+            write(id)
+        } catch {
+            if openMemo == id { talk = nil }
+            problem = "Comal couldn’t read that video."
+        }
+    }
+
+    private func show(_ id: UUID) {
+        write(id)
+        adding = nil
+        talk = .memo(id)
+    }
+
+    @ObservationIgnored private var isTakingInbox = false
+
+    /// Starts everything that was shared to Comal since it was last open. One thing opens; more wait in Recipes.
+    func takeInbox() async {
+        guard let inbox = Inbox.shared, !isTakingInbox else { return }
+        isTakingInbox = true
+        defer { isTakingInbox = false }
+        let items = inbox.items()
+        // One thing opens right away, since a video takes a while. More wait at the top of Recipes.
+        let isFree = talk == nil && cooking == nil && signIn == nil && adding == nil && unsaved.isEmpty
+        if items.count == 1, isFree {
+            section = .recipes
+            talk = .memo(items[0].id)
+        }
+        for item in items {
+            do {
+                try await library.take(item, from: inbox)
+                write(item.id)
+            } catch {
+                if openMemo == item.id { talk = nil }
+                guard case AudioFiles.Failure.unreadable = error else {
+                    // Kept for the next time, for example because the phone is full.
+                    problem = "What you shared couldn’t be saved. Your iPhone may be out of space."
+                    continue
+                }
+                inbox.remove(item)
+                problem = "Comal couldn’t read the video you shared."
             }
         }
     }

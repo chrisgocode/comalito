@@ -12,7 +12,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Comal listens while you talk through a recipe, then writes it down. The recording stays on your iPhone.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo of what you cooked to keep it with the recipe.</string>
+	<string>Take a photo of what you cooked, or of a recipe on paper for Comal to read.</string>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Cooking timers ring even when your iPhone is locked or silent.</string>
 	<key>UIBackgroundModes</key>

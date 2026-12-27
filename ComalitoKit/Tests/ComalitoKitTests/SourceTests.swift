@@ -22,6 +22,9 @@ import Testing
         ("2 garlic cloves (, minced)", "2", "garlic cloves, minced"),
         ("2 x 400g tins plum tomatoes", "2 tins", "plum tomatoes (400 g)"),
         ("1 cup plus 2 tablespoons granulated sugar", "1⅛ cups", "granulated sugar"),
+        ("750 g - 1.2 kg / 1.5 – 2.5 lb skirt steak (Note 1)", "750–1200 g", "skirt steak (1.5–2.5 lb)"),
+        ("1 jalapeno ((fresh), finely minced))", "1", "jalapeno (fresh), finely minced"),
+        ("½ teaspoon salt", "½ tsp", "salt"),
         ("Salt and pepper, to taste", "", "Salt and pepper, to taste"),
     ])
     func `a written line becomes an amount and a food`(line: String, amount: String, name: String) {
@@ -151,6 +154,32 @@ import Testing
         #expect(try await drafted(id, in: library).draft?.content.title == "Written")
         try library.deleteMemo(id)
         #expect(library.photoURLs(ofMemo: id).isEmpty)
+    }
+
+    @Test(arguments: [
+        ("Mira esto https://vm.tiktok.com/ZM123/", RecipeSource.Kind.link),
+        ("Flan: six eggs and a can of milk", .words),
+        ("https://a.com " + String(repeating: "Beat the eggs with the milk. ", count: 20), .words),
+    ])
+    func `shared text is a link, unless the recipe is in the text`(text: String, kind: RecipeSource.Kind) {
+        #expect(RecipeSource.shared(text).kind == kind)
+    }
+
+    @Test func `what the share sheet leaves is taken once, files included`() async throws {
+        let library = try temporaryLibrary()
+        let inbox = Inbox(folder: library.folder.appending(path: "inbox"))
+        let photo = library.folder.appending(path: "shared.heic")
+        try Data([7]).write(to: photo)
+        try inbox.add(.link(address))
+        let item = try inbox.add(.photo, files: [photo])
+        #expect(inbox.items().map(\.source.kind) == [.link, .photo])
+
+        try await library.take(item, from: inbox)
+        // Stopped before the inbox was emptied, so it comes by again.
+        try await library.take(item, from: inbox)
+        #expect(library.openMemos().map(\.id) == [item.id])
+        #expect(try Data(contentsOf: #require(library.photoURLs(ofMemo: item.id).first)) == Data([7]))
+        #expect(inbox.items().map(\.source.kind) == [.link])
     }
 }
 

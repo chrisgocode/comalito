@@ -17,7 +17,13 @@ struct RootView: View {
         .tint(Color.ink)
         .fullScreenCover(item: $model.talk) { talk in TalkFlow(start: talk) }
         .fullScreenCover(item: $model.cooking) { CookView(cooking: $0) }
-        .sheet(isPresented: $model.isImporting) { ImportMemoView() }
+        .sheet(item: $model.adding) { way in
+            switch way {
+            case .link: LinkView()
+            case .photos: PhotosView()
+            case .memo: ImportMemoView()
+            }
+        }
         .sheet(item: $model.linkedRecipe) { link in
             NavigationStack { LinkedRecipeView(id: link.id) }.presentsMessages()
         }
@@ -29,6 +35,7 @@ struct RootView: View {
         .task {
             await model.library.recoverRecordings()
             model.session.resume()
+            await model.takeInbox()
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -36,6 +43,7 @@ struct RootView: View {
                 model.session.sync?.schedule()
                 model.session.memos.resumePaused()
                 model.work.becameActive()
+                Task { await model.takeInbox() }
                 // The recording on screen finished while the app was closed.
                 if let memo = model.openMemo { Notices.clear(memo) }
             case .background: model.work.enterBackground()

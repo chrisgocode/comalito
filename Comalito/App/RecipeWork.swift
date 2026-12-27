@@ -34,7 +34,7 @@ final class RecipeWork {
         let request = BGContinuedProcessingTaskRequest(
             identifier: name,
             title: String(localized: "Writing your recipe"),
-            subtitle: String(localized: "Listening to the recording")
+            subtitle: String(localized: "Getting ready")
         )
         // Refused in the simulator, or if background work is off. The last seconds below still apply.
         try? BGTaskScheduler.shared.submit(request)
@@ -105,6 +105,7 @@ extension MemoPipeline.Work {
         case .downloading(let part):
             String(localized: "Getting ready, \(part.formatted(.percent.precision(.fractionLength(0))))")
         case .listening: String(localized: "Listening, \(heardUpTo.clock) of \(length.clock)")
+        case .reading: String(localized: "Reading")
         case .writing where lines == 0: String(localized: "Writing the recipe")
         case .writing where lines == 1: String(localized: "Writing, 1 line so far")
         case .writing: String(localized: "Writing, \(lines) lines so far")

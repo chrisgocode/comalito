@@ -109,7 +109,7 @@ struct RecipeView: View {
             .padding(.top, -30)
             name.padding(.top, 8)
         }
-        if let memo {
+        if let memo, memo.hasSound {
             HearButton(text: hearText, time: memo.duration, url: model.library.memoURL(memo.id))
                 .padding(.top, 14).padding(.bottom, 8)
         } else if let source = recipe.forkedName {
@@ -121,6 +121,13 @@ struct RecipeView: View {
         } else {
             // The tails of the name's letters hang below it.
             Spacer().frame(height: 14)
+        }
+        if let page = content.link.flatMap(URL.init(string:)), let site = RecipeSource.site(of: page) {
+            Link(destination: page) {
+                Label("Saved from \(site)", systemImage: "link").type(.supporting)
+                    .frame(minHeight: 44).contentShape(.rect)
+            }
+            .foregroundStyle(Color.ink)
         }
     }
 
@@ -171,7 +178,11 @@ struct RecipeView: View {
             }
         }
         if let memo, let count = memo.draft?.flags.count, count > 0 {
-            StatusBox(icon: "text.badge.checkmark", title: "\(count.lines) to check", text: "From the recording.") {
+            StatusBox(
+                icon: "text.badge.checkmark",
+                title: "\(count.lines) to check",
+                text: memo.isRecording ? "From the recording." : "From what you saved."
+            ) {
                 Button("Check") { sheet = .check(memo) }.buttonStyle(.box).padding(.top, 8)
             }
         }

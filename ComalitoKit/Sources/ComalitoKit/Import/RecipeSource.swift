@@ -19,7 +19,15 @@ public struct RecipeSource: Codable, Hashable, Sendable {
     }
 
     public static var photo: RecipeSource { RecipeSource(kind: .photo) }
+    public static var video: RecipeSource { RecipeSource(kind: .video) }
     public static func words(_ text: String) -> RecipeSource { RecipeSource(kind: .words, seen: text) }
+
+    /// Text from another app: often only a link with a sentence around it, sometimes a whole recipe.
+    public static func shared(_ text: String) -> RecipeSource {
+        guard let url = link(in: text) else { return .words(text) }
+        let isMostlyLink = text.count - url.absoluteString.count < 200
+        return isMostlyLink ? .link(url) : RecipeSource(kind: .words, url: url, seen: text)
+    }
 
     init(kind: Kind, url: URL? = nil, page: RecipePage? = nil, seen: String? = nil) {
         self.kind = kind
@@ -93,6 +101,11 @@ public struct RecipePage: Codable, Hashable, Sendable {
         else { return nil }
         self = page
     }
+
+    public var address: URL? { URL(string: url) }
+
+    /// The dish's name, if the page describes its recipe exactly.
+    public var dish: String? { address.flatMap(recipe)?.title }
 
     /// The script that fills one of these.
     static let script: String = {

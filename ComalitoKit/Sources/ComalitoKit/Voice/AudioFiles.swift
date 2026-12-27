@@ -94,7 +94,7 @@ extension Library {
         } else {
             guard !seen.isEmpty else { throw AudioFiles.Failure.unreadable }
             // Nothing to listen to, only to read.
-            try addMemo(id, from: RecipeSource(kind: .words, url: page, seen: seen))
+            try addMemo(id, from: recipe)
         }
     }
 
