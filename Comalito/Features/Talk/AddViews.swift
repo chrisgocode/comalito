@@ -24,8 +24,12 @@ struct LinkView: View {
                     .background(Color.fill, in: .rect(cornerRadius: 10))
                 PasteButton(payloadType: String.self) { found in text = found.first ?? "" }
                     .buttonBorderShape(.capsule).tint(Color.action)
-                Text("Any site, or a video on TikTok, Instagram or YouTube. Your iPhone reads the page itself.")
-                    .type(.supporting).foregroundStyle(Color.secondaryInk)
+                Text(
+                    model.usesServer
+                        ? "Any site, or a video on TikTok, Instagram or YouTube. Your iPhone reads the page. Comal’s server gets its words only if the recipe isn’t written out."
+                        : "Any site, or a video on TikTok, Instagram or YouTube. Your iPhone reads the page itself."
+                )
+                .type(.supporting).foregroundStyle(Color.secondaryInk)
             }
             if Inbox.shared != nil {
                 VStack(alignment: .leading, spacing: 14) {
@@ -54,7 +58,9 @@ struct PhotosView: View {
             Text("A recipe card, a page of a cookbook, a screenshot, or a cooking video you saved.")
                 .type(.body)
             Text(
-                "Up to \(Library.photosPerMemo) photos make one recipe. Your iPhone reads them. The photos themselves don’t leave it."
+                model.usesServer
+                    ? "Up to \(Library.photosPerMemo) photos make one recipe. Your iPhone reads them. Comal’s server gets only the words, not the photos."
+                    : "Up to \(Library.photosPerMemo) photos make one recipe. Your iPhone reads them, and they don’t leave it."
             )
             .type(.supporting).foregroundStyle(Color.secondaryInk)
         } action: {

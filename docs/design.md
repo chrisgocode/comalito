@@ -91,7 +91,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 
 **StatusBox** `(icon, title, text, actions)`. `fill`, corner 14. Publishing states and offline. Its buttons are `ground`, since a grey one would disappear.
 
-**Bars.** Liquid Glass on toolbars, tab bar, search and the timer bar only. Titles `.inlineLarge`. Tabs: Recipes, Meals, Friends, `Tab(role: .search)`. Above the tab bar on Recipes, Meals and Friends sits one action, Talk. A running timer replaces it: "Arroz con pollo, step 4", then the time; tap to return. A finished one says Done, with Stop. A paused one is `ink`, not blue, has Stop too, and waits above Talk instead of replacing it. It is a `safeAreaBar` on each tab's first screen, since `tabViewBottomAccessory` can't be hidden on the screens below. Not on Search, where the keyboard needs the room, nor on first run. Recipe, edit and cook screens hide the tab bar.
+**Bars.** Liquid Glass on toolbars, tab bar, search and the timer bar only. Titles `.inlineLarge`. Tabs: Recipes, Meals, Groceries, Friends, `Tab(role: .search)`. Above the tab bar on Recipes, Meals and Friends sits one action, Talk. A running timer replaces it: "Arroz con pollo, step 4", then the time; tap to return. A finished one says Done, with Stop. A paused one is `ink`, not blue, has Stop too, and waits above Talk instead of replacing it. It is a `safeAreaBar` on each tab's first screen, since `tabViewBottomAccessory` can't be hidden on the screens below. On Groceries a field, "Add something", is in Talk's place, with any timer above it. Not on Search, where the keyboard needs the room, nor on first run. Recipe, edit and cook screens hide the tab bar.
 
 ## Screens
 
@@ -101,9 +101,9 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 - Everything that is sent, and who runs the model, is on the screen before the button. No other pages, no notification request.
 - Signed in already: "Use Comal’s server" instead of the Apple button.
 
-**First run.** The whole comal is the Talk button. It moves to the bottom of the screen and lights. Import memo and Type sit below because the + menu is easy to miss on an empty screen.
+**First run.** The whole comal is the Talk button. It moves to the bottom of the screen and lights. Link, Photos, Import memo and Type sit below because the + menu is easy to miss on an empty screen.
 
-**Recipes.** Six rows. Unfinished recordings wait above them. One being written shows a small burner and what is happening: "Writing, 6 lines so far". Sort: last opened, most cooked, name. + holds Import memo and Type.
+**Recipes.** Six rows. Unfinished recordings wait above them. One being written shows a small burner and what is happening: "Writing, 6 lines so far". Sort: last opened, most cooked, name. + holds From a link, From photos or video, Import memo and Type.
 
 **Search.** Name, person, ingredient, notes, meal notes, and friends' recipes. A match outside the name is quoted under it.
 
@@ -150,6 +150,14 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 
 **Import memo.** Comal registers as an app that opens audio, so it appears in the share sheet. "Choose a file" opens the document picker. Then straight to Writing.
 
+**Save from anywhere.** Three ways in, one way on: Writing, then Check the recipe.
+- *Share sheet:* "Saved to Comal" with the dish's or site's name, and it closes itself. Comal opens the recipe the next time it is open.
+- *From a link:* one field, Paste, and the two steps for sharing, since that is quicker.
+- *From photos or video:* take photos of paper, or choose up to 6. One video at a time.
+- A page that spells out its recipe is copied exactly and is ready in seconds. Everything else is written from the caption, subtitles or words shown.
+- "Saved from recipetineats.com" stays on the recipe and opens the page. Share sends that page.
+- No recipe found: the link is kept, with Open the page and Write it yourself.
+
 **Cook mode.** Screen stays awake. The dial shows only on a step with a duration.
 - *Not started:* unlit ring, Start.
 - *Running:* lit ring, Pause.
@@ -162,9 +170,22 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 
 **Edit recipe.** Save asks "Why did you change it?" once, and only if an amount, ingredient or step changed. Lines have the system's handles for moving and red buttons for removing.
 
-**Meals.** Newest meal large, then all others in three columns of 108, newest first, date under each, by month. No empty days. A plate without a photo carries the dish name. Tap opens the meal.
+**Meals, This week.** The date large on the left, dishes beside it, seven days from today and "Show next week". A planned dish waits on its comal with its first letter; once cooked, its plate is there. That is the only difference, so nothing needs ticking off.
+- An empty day is a plus. It opens your recipes with a field that also takes anything: "Leftovers".
+- *Fill the week:* dinners you gave stars and haven't had lately, no two alike in a row, none twice. Undo stays until you leave. "Something else" swaps one. No model is involved.
+- *Groceries:* everything the week needs, ticked, except what most kitchens have. Untick what you have.
+- *Cooked it:* today and up to three days back. Opens Add a meal with the day and dish filled in.
 
-**Who can see this.** Default Only me. The other choice is Anyone. Both lists rewrite with the choice. If there are photos, add "One photo, which you choose".
+**Meals, Cooked.** Newest meal large, then all others in three columns of 108, newest first, date under each, by month. No empty days. A plate without a photo carries the dish name. Tap opens the meal.
+
+**Groceries.** Aisles in the order most shops are walked: produce, bakery, meat, dairy, pantry, spices, frozen, drinks, household. The same food for several recipes is one line, added up, with the dishes underneath.
+- The whole row ticks. Ticked things move to "In the basket", struck, with Clear.
+- The field stays open after each thing. "milk, eggs, 2 lb limes" is three things.
+- Hold or swipe a line: Edit, Move to another aisle (remembered for next time), Remove.
+- Share sends the list as text.
+- On a recipe, "Add to groceries" is under the ingredients, for the servings shown. Afterwards it says "On your groceries" and opens the list.
+
+**Who can see this.** Default Only me. The other choice is Anyone. Both lists rewrite with the choice. A recipe saved from a page has no Anyone: it says whose it is and offers Share the page. If there are photos, add "One photo, which you choose".
 - *Being checked:* only you see it.
 - *Public:* shown on the recipe and in your profile. The public photo is already chosen. The button appears only when something differs, as Publish changes.
 - *Not published:* the reason, what to do, Edit and Publish.
@@ -180,7 +201,7 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 **Settings.** "Who writes your recipes": Comal’s server or This iPhone. Delete account asks first and repeats what goes and what stays.
 
 ## Words
-Talk · Import memo · Type · Save · Start cooking · Add a meal · Make it mine, then "Yours since" · Publish, then "Public" · Only me · Anyone · Changes. Never fork, post, version, AI or transcript. Do not guess anyone's pronouns.
+Talk · Import memo · Type · Save · Start cooking · Add a meal · Make it mine, then "Yours since" · Publish, then "Public" · Only me · Anyone · Changes. This week · Cooked · Plan it · Cooked it · Fill the week · Groceries · Add to groceries · In the basket. Never fork, post, version, AI or transcript. Do not guess anyone's pronouns.
 
 ## Motion
 
@@ -203,7 +224,7 @@ Talk · Import memo · Type · Save · Start cooking · Add a meal · Make it mi
 - Colour is never the only sign: strike, "Was 4", "added", tick, written time.
 
 ## Promises the copy makes
-The app and server must keep these true: only the words are sent, never the recording, only after people agree, and they aren’t kept; reports are not disclosed to the author; every recipe is checked before it is public; deleting the account leaves recipes on the iPhone.
+The app and server must keep these true: only the words are sent, never the recording, photo or video, only after people agree, and they aren’t kept; reports are not disclosed to the author; every recipe is checked before it is public; deleting the account leaves recipes on the iPhone.
 
 ## Weakest points
 1. Without photos, the list is a column of near-identical enamel plates. Names do the work.

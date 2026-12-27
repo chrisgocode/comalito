@@ -159,10 +159,11 @@ webRoutes.get('/privacy', pageHeaders, (c) =>
       'Comal privacy',
       html`<h1>Privacy</h1>
         <p>You can use Comal without an account. Then your recipes, meals, photos and recordings stay on your iPhone and in its backup.</p>
-        <h2>Recordings</h2>
+        <h2>Recordings, photos and pages</h2>
         <p>Your recordings never leave your iPhone. The phone turns them into text. If you let Comal’s server write your recipes, only that text is sent. A language model (Gemma) running at Cloudflare turns it into a recipe, and we don’t store the text. If you don’t, your iPhone writes the recipe itself and nothing is sent. You can change this in Settings at any time.</p>
+        <p>It is the same for a recipe you save from a photo, a video or a web page: your iPhone opens the page and reads the words itself. Only the words are sent, and only if you let Comal’s server write your recipes. We never see the photo or video. The website sees a visit from your iPhone, as in any browser.</p>
         <h2>If you sign in</h2>
-        <p>We store an ID from Apple, the name and handle you choose, your recipes and their earlier versions, your meals and photos, and who you follow or block. Only you can see your meals. This is so your recipes can be on all your devices.</p>
+        <p>We store an ID from Apple, the name and handle you choose, your recipes and their earlier versions, your meals and photos, the meals you plan and your groceries, and who you follow or block. Only you can see your meals, plans and groceries. This is so your recipes can be on all your devices.</p>
         <h2>What you publish</h2>
         <p>Anyone can see a recipe you publish, with your name and handle. It is checked automatically first. You can make it private again at any time. People who already made it theirs keep their copy.</p>
         <h2>Who handles it</h2>

@@ -66,6 +66,16 @@ If the server isn't used and Foundation Models can't be, the app says why: this 
 - The speech languages download at first launch, so the first recording doesn't have to wait for them.
 - The simulator has no continued background tasks. Check changes here on an iPhone.
 
+### Recipes from pages, photos and videos
+
+These take the same road as a recording. A `Transcript` marked as written goes to the same writer, checks and review.
+
+- **The phone opens the page**, in a hidden web view, never our server. Sites block servers, and we would be copying pages on people's behalf.
+- schema.org data in the page becomes the recipe as it is, without a model. Otherwise the text comes from a video's caption and subtitles.
+- Photos and the words a video shows are read with Vision, and a video's speech like any recording.
+- **A share extension** hands things over through an App Group folder (`Inbox`). It does no work itself: extensions get little memory and time. The app picks things up when it opens.
+- **A recipe with a `link` can't be published** (decided December 2026). It belongs to whoever wrote the page. The app doesn't offer it, and the server refuses it. The link itself can be shared.
+
 ## Data model
 
 | Record | Notes |
@@ -74,6 +84,7 @@ If the server isn't used and Foundation Models can't be, the app says why: this 
 | `recipe_version` | Every saved edit, with a UUID, its parent version and an optional note about why. Powers history, restore and conflict recovery |
 | `publication` | The one version of a recipe that others can see, and its review state. Public reads use only this |
 | `meal` | One time you cooked: date, photo, stars, note, optional recipe and its version. Always private |
+| `entry` | A grocery or a planned meal: small, private, no history. The server keeps both in one table and doesn't look inside |
 | `photo` | One per meal, immutable. A 2,048 px image and a 480 px thumbnail, with location metadata removed on the phone |
 | `follow`, `block`, `report` | Social and safety |
 
@@ -88,13 +99,13 @@ Every record carries a schema number. An app that is too old to understand a rec
 - Each recipe change names the version it was based on. If that is still current, the change becomes current. If not, the server keeps its current version, stores the incoming one in history, and the app shows a notice. A tablet that was offline for weeks can't overwrite newer work.
 - Publishing and unpublishing are separate online commands, never synced fields.
 - A change the server permanently rejects is parked with a visible "Not synced" notice. The rest of the queue carries on.
-- Meals have no version history. The most recent edit time wins.
+- Meals, groceries and plans have no version history. The most recent edit time wins.
 
 **Pull**
 - Every changed row takes its own number from a per-user counter, in the same batch as the write. This includes changes made by the server, such as a review result.
 - The Worker reads all tables in one batch, merges by number, and returns a cursor equal to the last number sent. The phone saves the page and the cursor in one transaction.
 - Replies include a `syncEpoch` kept in Worker configuration. If it changes, after a database restore, phones pull from zero and push anything the server is missing.
-- An app update that raises the schema number also pulls from zero.
+- An app update that raises the schema number also pulls from zero. The current number is 2, for links on recipes. A record is only marked 2 if it has one, so older apps can still edit the rest. Deploy the server before the app.
 
 **Deletes** win over edits. A deleted recipe can be restored for 30 days, then its content is erased and only the tombstone stays.
 
@@ -129,7 +140,7 @@ Every record carries a schema number. An app that is too old to understand a rec
 - Only when signed in, and only after the person agreed: on the first screen, in Settings, or with "Write it again" on a draft. Signing in for something else, such as publishing, is not agreement.
 - The choice is `sendsWords`, kept on the phone. "Not now" leaves everything working, written by the phone.
 - Only the transcript is sent, and it isn't stored or logged.
-- Transcripts are capped at 40,000 characters. Quota is counted in D1 before the call: 20 a day for each person and 500 for everyone. Past that the phone writes.
+- Transcripts are capped at 40,000 characters. Quota is counted in D1 before the call: 40 a day for each person and 1,000 for everyone. Past that the phone writes.
 - Phones without Apple Intelligence have no backup. The recording waits and is tried again when the app opens, or can be written by hand.
 
 Gemma 4 writes the draft. It is given a strict JSON schema, but Workers AI doesn't promise to follow one, so the reply is validated and asked for once more before giving up. Cloudflare's own extraction model, Clairic, does guarantee types, but it copies exact words, so steps would keep every "um" and "no, wait".
@@ -169,4 +180,5 @@ Signed-out recipes and all audio exist only on the phone and in its device backu
 - **CloudKit for private data plus Cloudflare for social:** two sync systems and two sources of truth for one recipe.
 - **Whisper on the phone or server:** a 600 MB+ download or audio leaving the phone, for a job Apple's built-in model already does.
 - **Durable Objects now:** nothing in v1 is live or collaborative.
+- **A model that plans the week or sorts the groceries:** word lists and a score of stars and dates do both at once, offline, for free, and never suggest a dish nobody in the house cooks.
 - **Likes and comments:** forking is the social act. Comments also add most of the moderation work.

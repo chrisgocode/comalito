@@ -63,7 +63,7 @@ struct ServerOffer: View {
             point(
                 "waveform",
                 "It gets your words, not your voice",
-                "Only the text of a recording is sent. A language model at Cloudflare turns it into a recipe, and the text isn’t kept."
+                "Only the text of a recording, photo, video or page is sent. A language model at Cloudflare turns it into a recipe, and the text isn’t kept."
             )
             point(
                 "iphone",

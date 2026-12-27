@@ -65,7 +65,7 @@ struct SettingsView: View {
                     )
                 }
                 Text(
-                    "The server follows long stories better. It gets only the words, never the recording, and doesn’t keep them. Without a connection your iPhone writes the recipe."
+                    "The server follows long stories better. It gets only the words of a recording, photo, video or page, and doesn’t keep them. Without a connection your iPhone writes the recipe."
                 )
                 .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 8)
                 SectionTitle("Contact").padding(.top, 28)

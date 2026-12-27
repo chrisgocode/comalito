@@ -2,13 +2,16 @@
 
 # Comal
 
-A home recipe app for iPhone. Talk through a dish and Comal writes the recipe, on the phone. Cook from it, photograph the meal, and note what to change next time. Share a recipe, and friends can make it theirs.
+A home cooking app for iPhone. Talk through a dish, or share one from the web, and Comal writes the recipe. Plan the week, shop from one list, cook from it, photograph the meal, and note what to change next time. Share a recipe, and friends can make it theirs.
 
 The app was first called Comalito. The code, bundle ID and web address keep that name.
 
 ![Talking, the recipe being written, and cooking with a timer](docs/design/screens.jpg)
 
 - **Talk or import a memo.** Speech and writing run on the iPhone, in English and Spanish. When you correct yourself ("two tomatoes… no, three"), the recipe shows the change and plays you that moment.
+- **Save from anywhere.** Share a page, a TikTok, Instagram or YouTube video, or read a recipe card or cookbook with the camera.
+- **Plan the week** from your own recipes, by hand or with one tap.
+- **Groceries.** One list in the order of a shop, with amounts for several recipes added up.
 - **Cook.** One step at a time, with the amounts it needs and timers that ring when the phone is locked.
 - **Meals.** Every meal you've cooked, with its photo, stars and notes.
 - **Changes.** Every edit is kept, with why you made it.
@@ -32,6 +35,7 @@ The simulator has no speech or language model, so debug builds there use a sampl
 | Argument | Effect |
 | --- | --- |
 | `-demo YES` | Starts with recipes and meals |
+| `-week YES` | With `-demo`, also plans a few meals and fills the groceries |
 | `-demoPhotos <folder>` | Uses `1.jpg`, `2.jpg` and `3.jpg` from there for the meals |
 | `-testAccount <name>` | Signs in as someone else |
 | `-cannotWrite YES` | Acts like an iPhone without Apple Intelligence |
