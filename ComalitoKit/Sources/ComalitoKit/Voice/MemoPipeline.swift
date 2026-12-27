@@ -2,95 +2,219 @@ import Foundation
 import Observation
 
 /// Takes recordings from sound to a draft, one saved stage at a time: recorded, transcribed, drafted, reviewed.
-/// Whatever stops it, the next launch carries on from the last stage.
+/// It belongs to no screen. Whatever stops it, it carries on from the last stage when the app is open again.
 @MainActor @Observable public final class MemoPipeline {
     /// The two models. The simulator has neither, so debug builds there pass in samples.
     public struct Models: Sendable {
-        var transcribe: @Sendable (URL) async throws -> Transcript
+        /// Gets what the models need, before anyone waits for it.
+        var prepare: @Sendable () async -> Void
+        var listen: @Sendable (URL) -> AsyncThrowingStream<Transcriber.Listening, any Error>
         var write: @Sendable (Transcript) -> AsyncThrowingStream<RecipeDraft, any Error>
 
         public init(
-            transcribe: @escaping @Sendable (URL) async throws -> Transcript,
+            prepare: @escaping @Sendable () async -> Void = {},
+            listen: @escaping @Sendable (URL) -> AsyncThrowingStream<Transcriber.Listening, any Error>,
             write: @escaping @Sendable (Transcript) -> AsyncThrowingStream<RecipeDraft, any Error>
         ) {
-            self.transcribe = transcribe
+            self.prepare = prepare
+            self.listen = listen
             self.write = write
         }
 
-        public static let onDevice = Models(transcribe: Transcriber.transcribe, write: RecipeWriter.write)
+        public static let onDevice = Models(
+            // Without a connection this is tried again at the next launch, and when a recording needs it.
+            prepare: { try? await Transcriber.prepare() },
+            listen: { url in
+                RecipeWriter.warmUp()
+                return Transcriber.listen(to: url)
+            },
+            write: RecipeWriter.write
+        )
     }
 
-    /// Drafts as they are being written, by memo. The finished one is saved in the memo.
-    public private(set) var writing: [UUID: RecipeDraft] = [:]
+    /// What is happening to one recording right now.
+    public struct Work: Equatable, Sendable {
+        public enum Step: Equatable, Sendable {
+            case starting
+            /// The languages are coming in, 0 to 1. Only the first time.
+            case downloading(Double)
+            case listening
+            case writing
+        }
+
+        public internal(set) var step = Step.starting
+        /// The words heard so far.
+        public internal(set) var heard: Transcript?
+        /// The recipe so far. The finished one is saved in the memo.
+        public internal(set) var draft: RecipeDraft?
+        /// The recording's length.
+        public internal(set) var length: TimeInterval
+
+        /// How far into the recording it has listened.
+        public var heardUpTo: TimeInterval { min(length, heard?.words.last?.start ?? 0) }
+
+        public var lines: Int { (draft?.content.ingredients.count ?? 0) + (draft?.content.steps.count ?? 0) }
+
+        /// How much of the whole job is done, 0 to 1. Writing is an estimate: people say about ten words a line.
+        public var fraction: Double {
+            switch step {
+            case .starting: 0
+            case .downloading(let part): 0.1 * part
+            case .listening: 0.1 + (length > 0 ? 0.2 * heardUpTo / length : 0)
+            case .writing: 0.3 + 0.67 * min(1, Double(lines) / Double(max(8, (heard?.words.count ?? 0) / 10)))
+            }
+        }
+    }
+
+    /// Everything being worked on, by memo.
+    public private(set) var work: [UUID: Work] = [:]
+    /// Stopped by the system or by a busy phone, not by anything in the recording. Continues when the app opens.
+    public private(set) var paused: Set<UUID> = []
+
+    /// Called when a recording is ready, needs the person, or was paused. Not when nothing changed.
+    @ObservationIgnored public var onStop: (UUID) -> Void = { _ in }
 
     private let library: Library
     private let models: Models
-    @ObservationIgnored private var runs: [UUID: Task<Void, Never>] = [:]
+    private let retryDelays: [Duration]
+    @ObservationIgnored private var runs: [UUID: Run] = [:]
 
-    public init(library: Library, models: Models = .onDevice) {
-        self.library = library
-        self.models = models
+    private struct Run {
+        var id = UUID()
+        var task: Task<Void, Never>
     }
 
-    /// Continues everything that was interrupted. Call at launch.
+    public init(
+        library: Library,
+        models: Models = .onDevice,
+        retryDelays: [Duration] = [.seconds(3), .seconds(10), .seconds(25)]
+    ) {
+        self.library = library
+        self.models = models
+        self.retryDelays = retryDelays
+    }
+
+    // MARK: - Starting and stopping
+
+    /// Continues everything that isn't finished, also what this phone couldn't do before. Call at launch.
     public func resume() {
-        for memo in library.openMemos() where memo.stage != .drafted { process(memo.id) }
+        Task { [prepare = models.prepare] in await prepare() }
+        for memo in library.openMemos() where memo.stage != .drafted && memo.problem != .nothingHeard {
+            process(memo.id)
+        }
+    }
+
+    /// Continues what was cut off. Call when the app comes back.
+    public func resumePaused() {
+        for memo in library.openMemos() where memo.stage != .drafted && memo.problem == nil { process(memo.id) }
     }
 
     /// Starts or continues one recording. Does nothing if it is already running.
     public func process(_ id: UUID) {
-        guard runs[id] == nil else { return }
-        runs[id] = Task {
+        guard runs[id] == nil, let memo = library.memo(id) else { return }
+        paused.remove(id)
+        work[id] = Work(heard: memo.transcript, length: memo.duration)
+        let runID = UUID()
+        let problem = memo.problem
+        let task = Task {
             await run(id)
-            runs[id] = nil
-            writing[id] = nil
+            // Cancelled, and perhaps already started again.
+            guard runs[id]?.id == runID else { return }
+            forget(id)
+            guard let memo = library.memo(id) else { return }
+            if memo.stage == .drafted || memo.problem != problem || paused.contains(id) { onStop(id) }
         }
+        runs[id] = Run(id: runID, task: task)
     }
+
+    /// Stops before the system stops the app. What was finished is saved.
+    public func pause(_ id: UUID) {
+        guard runs[id] != nil else { return }
+        forget(id)
+        paused.insert(id)
+        onStop(id)
+    }
+
+    /// Stops for good, because another library opens.
+    func stop() { for id in runs.keys { forget(id) } }
 
     /// Forgets a recording and stops working on it.
     public func discard(_ id: UUID) throws {
-        runs[id]?.cancel()
-        runs[id] = nil
-        writing[id] = nil
+        forget(id)
+        paused.remove(id)
         try library.deleteMemo(id)
     }
 
+    private func forget(_ id: UUID) {
+        runs[id]?.task.cancel()
+        runs[id] = nil
+        work[id] = nil
+    }
+
+    // MARK: - Working
+
     private func run(_ id: UUID) async {
-        guard let memo = library.memo(id) else { return }
-        if memo.stage == .recorded {
-            do {
-                let transcript = try await models.transcribe(library.memoURL(id))
-                guard !Task.isCancelled else { return }
+        for delay in retryDelays {
+            if await advance(id) { return }
+            try? await Task.sleep(for: delay)
+            if Task.isCancelled { return }
+        }
+        if await !advance(id), !Task.isCancelled { paused.insert(id) }
+    }
+
+    /// Goes as far as it can. False if it is worth trying again.
+    private func advance(_ id: UUID) async -> Bool {
+        do {
+            if library.memo(id)?.stage == .recorded { try await listen(to: id) }
+            if library.memo(id)?.stage == .transcribed { try await write(id) }
+            return true
+        } catch  where Task.isCancelled {
+            return false
+        } catch Transcriber.Failure.unavailable {
+            set(.waitingForSpeechModel, on: id)
+            return true
+        } catch RecipeWriter.Failure.unavailable {
+            set(.cannotWrite, on: id)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func listen(to id: UUID) async throws {
+        for try await news in models.listen(library.memoURL(id)) {
+            try Task.checkCancellation()
+            switch news {
+            case .downloading(let part):
+                work[id]?.step = .downloading(part)
+            case .heard(let transcript):
+                work[id]?.step = .listening
+                work[id]?.heard = transcript
+            case .done(let transcript):
+                work[id]?.heard = transcript
                 try library.updateMemo(id) {
                     $0.transcript = transcript
                     $0.stage = .transcribed
                     $0.problem = transcript.words.isEmpty ? .nothingHeard : nil
                 }
-            } catch {
-                set(.waitingForSpeechModel, on: id)
-                return
             }
         }
-        guard let transcript = library.memo(id)?.transcript, !transcript.words.isEmpty else { return }
-        await write(transcript, for: id)
+        try Task.checkCancellation()
     }
 
-    private func write(_ transcript: Transcript, for id: UUID) async {
-        guard library.memo(id)?.stage == .transcribed else { return }
+    private func write(_ id: UUID) async throws {
+        guard let transcript = library.memo(id)?.transcript, !transcript.words.isEmpty else { return }
         set(nil, on: id)
-        do {
-            var last: RecipeDraft?
-            for try await draft in models.write(transcript) {
-                writing[id] = draft
-                last = draft
-            }
-            guard !Task.isCancelled, let last else { return }
-            finish(id, with: last)
-        } catch is CancellationError {
-            return
-        } catch {
-            set(.cannotWrite, on: id)
+        work[id]?.step = .writing
+        work[id]?.heard = transcript
+        var last: RecipeDraft?
+        for try await draft in models.write(transcript) {
+            try Task.checkCancellation()
+            work[id]?.draft = draft
+            last = draft
         }
+        try Task.checkCancellation()
+        if let last { finish(id, with: last) }
     }
 
     private func finish(_ id: UUID, with draft: RecipeDraft) {
@@ -106,12 +230,15 @@ import Observation
         try? library.updateMemo(id) { $0.problem = problem }
     }
 
+    // MARK: - Other ways to a draft
+
     /// Lets our server write the recipe. Only after the person has seen the words and agreed to send them.
     public func sendWords(of id: UUID, using api: API) async throws {
         guard let transcript = library.memo(id)?.transcript else { return }
         let words = RecipeWriter.wordsToSend(transcript)
         let written = try await api.draft(words, language: transcript.language)
         finish(id, with: RecipeWriter.check(written, against: transcript))
+        onStop(id)
     }
 
     /// Opens an empty draft, for writing it by hand beside the words.

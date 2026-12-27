@@ -6,6 +6,8 @@ public enum RecipeWriter {
     public enum Failure: Error {
         /// No Apple Intelligence on this phone, it is switched off, or the model couldn't answer.
         case unavailable
+        /// The phone holds the model back for now, mostly while the app is in the background. The same words work later.
+        case busy
     }
 
     /// Whether the model says it can work. A call can still fail, and must be treated the same way.
@@ -41,7 +43,7 @@ public enum RecipeWriter {
                 } catch is CancellationError {
                     continuation.finish(throwing: CancellationError())
                 } catch {
-                    continuation.finish(throwing: Failure.unavailable)
+                    continuation.finish(throwing: isTemporary(error) ? Failure.busy : Failure.unavailable)
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
@@ -55,6 +57,20 @@ public enum RecipeWriter {
 
     /// The words to send when this phone can't write the recipe itself.
     public static func wordsToSend(_ transcript: Transcript) -> String { SelfCorrections.resolve(transcript).text }
+
+    private static func isTemporary(_ error: any Error) -> Bool {
+        if #available(iOS 27, macOS 27, *) {
+            switch error as? LanguageModelError {
+            case .rateLimited, .timeout: return true
+            default: break
+            }
+            if case .concurrentRequests = error as? LanguageModelSession.Error { return true }
+        }
+        switch error as? LanguageModelSession.GenerationError {
+        case .rateLimited, .concurrentRequests: return true
+        default: return false
+        }
+    }
 
     // MARK: - Model
 

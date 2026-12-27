@@ -2,6 +2,7 @@ import AVFAudio
 import CoreMedia
 import Foundation
 import Speech
+import Synchronization
 
 /// Turns speech into words with Apple's on-device models. Nothing leaves the phone.
 ///
@@ -13,22 +14,57 @@ public enum Transcriber {
         case unavailable
     }
 
+    /// How far a recording is.
+    public enum Listening: Sendable {
+        /// The languages are still coming in, 0 to 1. Only the first time.
+        case downloading(Double)
+        /// The words so far.
+        case heard(Transcript)
+        case done(Transcript)
+    }
+
     /// Downloads the speech models if they are missing. Safe to call at every launch.
     public static func prepare() async throws {
         _ = try await recognizers(live: false)
     }
 
-    /// Transcribes a recording from disk.
-    public static func transcribe(_ url: URL) async throws -> Transcript {
-        let recognizers = try await recognizers(live: false)
+    /// Listens to a recording from disk. The last value is `done`.
+    public static func listen(to url: URL) -> AsyncThrowingStream<Listening, any Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let transcript = try await transcribe(url) { continuation.yield($0) }
+                    continuation.yield(.done(transcript))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    static func transcribe(
+        _ url: URL,
+        report: @escaping @Sendable (Listening) -> Void = { _ in }
+    ) async throws -> Transcript {
+        let recognizers = try await recognizers(live: false) { report(.downloading($0)) }
+        let soFar = Mutex(recognizers.map { Hearing(language: $0.language) })
         let file = try AVAudioFile(forReading: url)
         let analyzer = SpeechAnalyzer(modules: recognizers.map(\.module))
         try await analyzer.setContext(kitchenWords)
         return try await withThrowingTaskGroup(of: Hearing.self) { group in
-            for recognizer in recognizers {
+            for (index, recognizer) in recognizers.enumerated() {
                 group.addTask {
                     var hearing = Hearing(language: recognizer.language)
-                    for try await part in recognizer.parts() { hearing.add(part) }
+                    for try await part in recognizer.parts() {
+                        hearing.add(part)
+                        let best = soFar.withLock {
+                            $0[index] = hearing
+                            return Hearing.best(of: $0)
+                        }
+                        report(.heard(best))
+                    }
                     return hearing
                 }
             }
@@ -54,13 +90,17 @@ public enum Transcriber {
     }
 
     /// One recognizer per language this phone can understand, downloading what is missing.
-    static func recognizers(live: Bool) async throws -> [Recognizer] {
+    static func recognizers(
+        live: Bool,
+        report: @escaping @Sendable (Double) -> Void = { _ in }
+    ) async throws -> [Recognizer] {
         var ready: [Recognizer] = []
-        for language in ["en", "es"] {
+        let languages = ["en", "es"]
+        for (index, language) in languages.enumerated() {
             guard let recognizer = await Recognizer(language: language, live: live) else { continue }
             do {
                 if let request = try await AssetInventory.assetInstallationRequest(supporting: [recognizer.module]) {
-                    try await request.downloadAndInstall()
+                    try await install(request) { report((Double(index) + $0) / Double(languages.count)) }
                 }
                 ready.append(recognizer)
             } catch is CancellationError {
@@ -72,6 +112,20 @@ public enum Transcriber {
         }
         guard !ready.isEmpty else { throw Failure.unavailable }
         return ready
+    }
+
+    private static func install(
+        _ request: AssetInstallationRequest,
+        report: @escaping @Sendable (Double) -> Void
+    ) async throws {
+        let watch = Task {
+            while !Task.isCancelled {
+                report(request.progress.fractionCompleted)
+                try await Task.sleep(for: .milliseconds(300))
+            }
+        }
+        defer { watch.cancel() }
+        try await request.downloadAndInstall()
     }
 }
 

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import Synchronization
 import Testing
 
 @testable import ComalitoKit
@@ -166,7 +167,15 @@ func arroz(_ title: String = "Arroz con pollo", garlic: String = "4") -> RecipeC
 }
 
 @MainActor @Suite struct MemoPipelineTests {
-    private struct NotReady: Error {}
+    private func hear(_ words: Transcript) -> @Sendable (URL) -> AsyncThrowingStream<Transcriber.Listening, any Error> {
+        { _ in
+            AsyncThrowingStream {
+                $0.yield(.heard(words))
+                $0.yield(.done(words))
+                $0.finish()
+            }
+        }
+    }
 
     private func write(_ draft: RecipeDraft) -> @Sendable (Transcript) -> AsyncThrowingStream<RecipeDraft, any Error> {
         { _ in
@@ -191,13 +200,16 @@ func arroz(_ title: String = "Arroz con pollo", garlic: String = "4") -> RecipeC
         let id = UUID()
         try library.addMemo(id, duration: 60)
         let draft = RecipeDraft(content: arroz())
-        MemoPipeline(library: library, models: .init(transcribe: { _ in throw NotReady() }, write: write(draft)))
-            .resume()
+        let noLanguage = MemoPipeline.Models(
+            listen: { _ in AsyncThrowingStream { $0.finish(throwing: Transcriber.Failure.unavailable) } },
+            write: write(draft)
+        )
+        MemoPipeline(library: library, models: noLanguage).resume()
         var memo = try await settled(id, in: library) { $0.problem != nil }
         #expect((memo.stage, memo.problem) == (.recorded, .waitingForSpeechModel))
 
         let words = Transcript(text: "four garlic cloves", language: "en")
-        MemoPipeline(library: library, models: .init(transcribe: { _ in words }, write: write(draft))).resume()
+        MemoPipeline(library: library, models: .init(listen: hear(words), write: write(draft))).resume()
         memo = try await settled(id, in: library) { $0.stage == .drafted }
         #expect(memo.draft == draft)
         #expect(memo.problem == nil)
@@ -209,7 +221,7 @@ func arroz(_ title: String = "Arroz con pollo", garlic: String = "4") -> RecipeC
         try library.addMemo(id, duration: 60)
         let words = Transcript(text: "four garlic cloves", language: "en")
         let models = MemoPipeline.Models(
-            transcribe: { _ in words },
+            listen: hear(words),
             write: { _ in AsyncThrowingStream { $0.finish(throwing: RecipeWriter.Failure.unavailable) } }
         )
         MemoPipeline(library: library, models: models).process(id)
@@ -218,13 +230,68 @@ func arroz(_ title: String = "Arroz con pollo", garlic: String = "4") -> RecipeC
         #expect(memo.transcript == words)
     }
 
+    @Test func `a phone that is busy in the background pauses the recipe, and it continues later`() async throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        try library.addMemo(id, duration: 60)
+        let words = Transcript(text: "four garlic cloves", language: "en")
+        let isBusy = Mutex(true)
+        let models = MemoPipeline.Models(
+            listen: hear(words),
+            write: { [write = write(.init(content: arroz()))] transcript in
+                isBusy.withLock { $0 }
+                    ? AsyncThrowingStream { $0.finish(throwing: RecipeWriter.Failure.busy) } : write(transcript)
+            }
+        )
+        let memos = MemoPipeline(library: library, models: models, retryDelays: [.milliseconds(1)])
+        var stops: [MemoRecord.Stage?] = []
+        memos.onStop = { stops.append(library.memo($0)?.stage) }
+        memos.process(id)
+        while memos.paused.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect((library.memo(id)?.stage, library.memo(id)?.problem) == (.transcribed, nil))
+
+        isBusy.withLock { $0 = false }
+        memos.resumePaused()
+        _ = try await settled(id, in: library) { $0.stage == .drafted }
+        while !memos.work.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(memos.paused.isEmpty)
+        #expect(stops == [.transcribed, .drafted])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `pausing halfway saves nothing wrong and starts again cleanly`() async throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        try library.addMemo(id, duration: 60)
+        let words = Transcript(text: "four garlic cloves", language: "en")
+        let attempts = Mutex(0)
+        let models = MemoPipeline.Models(
+            listen: { [hear = hear(words)] url in
+                // The first time it never ends.
+                attempts.withLock {
+                    $0 += 1; return $0
+                } == 1 ? AsyncThrowingStream { _ in } : hear(url)
+            },
+            write: write(.init(content: arroz()))
+        )
+        let memos = MemoPipeline(library: library, models: models, retryDelays: [])
+        memos.process(id)
+        while attempts.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        memos.pause(id)
+        #expect((library.memo(id)?.stage, library.memo(id)?.problem) == (.recorded, nil))
+        #expect((memos.work.isEmpty, memos.paused) == (true, [id]))
+
+        memos.resumePaused()
+        let memo = try await settled(id, in: library) { $0.stage == .drafted }
+        #expect(memo.stage == .drafted)
+    }
+
     @Test func `a half checked draft is kept, and never replaces the saved recipe`() throws {
         let library = try temporaryLibrary()
         let id = UUID()
         try library.addMemo(id, duration: 60)
         try MemoPipeline(
             library: library,
-            models: .init(transcribe: { _ in throw NotReady() }, write: write(.init(content: .init())))
+            models: .init(listen: hear(.init(words: [], language: "en")), write: write(.init(content: .init())))
         )
         .writeByHand(id)
         let flag = RecipeDraft.Flag(id: UUID(), reason: .missingAmount, moment: nil)

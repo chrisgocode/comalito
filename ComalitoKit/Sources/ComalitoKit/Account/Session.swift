@@ -8,6 +8,10 @@ import Observation
     /// Nothing while signed out.
     public private(set) var sync: SyncEngine?
     public private(set) var memos: MemoPipeline
+    /// Called when a recording is ready, needs the person, or was paused.
+    @ObservationIgnored public var onMemoStop: (UUID) -> Void = { _ in } {
+        didSet { memos.onStop = onMemoStop }
+    }
     public private(set) var api: API
 
     /// Libraries that were open before. Screens on their way out may still read from them, which crashes once they are gone.
@@ -42,7 +46,7 @@ import Observation
         return try Library(folder: root.appending(path: name), accountID: account?.userID.uuidString.lowercased())
     }
 
-    /// Continues interrupted recordings and syncs. Call at launch and when the app comes back.
+    /// Continues interrupted recordings and syncs. Call at launch and when another library opens.
     public func resume() {
         memos.resume()
         sync?.schedule()
@@ -95,10 +99,13 @@ import Observation
 
     private func show(_ library: Library, account: Account?) {
         sync?.stop()
+        // The new library has the recordings too, and continues them.
+        memos.stop()
         closed.append(self.library)
         self.account = account
         self.library = library
         memos = MemoPipeline(library: library, models: models)
+        memos.onStop = onMemoStop
         if account == nil {
             sync = nil
             api = API(baseURL: api.baseURL, account: nil)
