@@ -95,6 +95,12 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 
 ## Screens
 
+**Welcome.** Once, before anything else, also for people who already had the app. It asks people to sign in so that Comal's server writes their recipes.
+- "Say a recipe out loud. Comal writes it down.", then three points: clear recipes from long stories; it gets your words, not your voice; safe if you lose your phone.
+- On the iron: the system's Sign in with Apple button, white, and "Not now", which says what happens instead: the iPhone writes them.
+- Everything that is sent, and who runs the model, is on the screen before the button. No other pages, no notification request.
+- Signed in already: "Use Comal’s server" instead of the Apple button.
+
 **First run.** The whole comal is the Talk button. It moves to the bottom of the screen and lights. Import memo and Type sit below because the + menu is easy to miss on an empty screen.
 
 **Recipes.** Six rows. Unfinished recordings wait above them. One being written shows a small burner and what is happening: "Writing, 6 lines so far". Sort: last opened, most cooked, name. + holds Import memo and Type.
@@ -124,6 +130,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 - Answered lines collapse to a normal row with Undo until you save.
 - Every line has a quiet minus to remove it. Removed, it is struck through with Undo until you save. "Add ingredient" and "Add step" end each list.
 - Save always works. Open lines are saved as shown and stay open.
+- *Written by the iPhone:* at the end, "Not quite right?" with "Write it again", which uses the server and asks to sign in if needed. It says that changes made here are replaced.
 - "Keep for later" keeps the answers and edits too. So does leaving the app.
 
 **When it goes wrong**
@@ -136,6 +143,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 | Stopped halfway | Go on. It also continues by itself when the app opens |
 | Apple Intelligence is off, or still downloading | What to do, Try again, and the same choices as below. Continues by itself |
 | Couldn't write this one | Try again, and the same choices as below |
+| Server allowed but not answering, and no Apple Intelligence | Try again, Write it yourself. Continues by itself when the app opens |
 | No Apple Intelligence | The exact words to be sent, Send the words, Write it yourself |
 
 Write it yourself: transcript above, form below. Tap a word to hear it from there. With the keyboard up the transcript shrinks to three lines.
@@ -161,7 +169,7 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 - *Public:* shown on the recipe and in your profile. The public photo is already chosen. The button appears only when something differs, as Publish changes.
 - *Not published:* the reason, what to do, Edit and Publish.
 
-**Sign in with Apple.** Asked only at Publish, Follow or Make it mine; the heading names which: "Sign in to follow Rosa Medina". Then the action finishes by itself. Use the system button.
+**Sign in with Apple.** Asked once at Welcome. After that only at Publish, Follow, Make it mine or Write it again; the heading names which: "Sign in to follow Rosa Medina". Then the action finishes by itself. Use the system button.
 
 **Friends.** Newest first. Someone changed your recipe: marks at 46, two at most, whole row opens their version, no Make it mine. Their own recipe: Make it mine. Already yours: "Yours since". Offline: the last loaded recipes. Make it mine still works, and is sent later. Never show how often others cook.
 
@@ -169,7 +177,7 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 
 **Profile.** Public recipes with their state. Other people see only the ones marked Public.
 
-**Settings.** Delete account asks first and repeats what goes and what stays.
+**Settings.** "Who writes your recipes": Comal’s server or This iPhone. Delete account asks first and repeats what goes and what stays.
 
 ## Words
 Talk · Import memo · Type · Save · Start cooking · Add a meal · Make it mine, then "Yours since" · Publish, then "Public" · Only me · Anyone · Changes. Never fork, post, version, AI or transcript. Do not guess anyone's pronouns.
@@ -195,7 +203,7 @@ Talk · Import memo · Type · Save · Start cooking · Add a meal · Make it mi
 - Colour is never the only sign: strike, "Was 4", "added", tick, written time.
 
 ## Promises the copy makes
-The app and server must keep these true: only the words are sent, never the recording; reports are not disclosed to the author; every recipe is checked before it is public; deleting the account leaves recipes on the iPhone.
+The app and server must keep these true: only the words are sent, never the recording, only after people agree, and they aren’t kept; reports are not disclosed to the author; every recipe is checked before it is public; deleting the account leaves recipes on the iPhone.
 
 ## Weakest points
 1. Without photos, the list is a column of near-identical enamel plates. Names do the work.

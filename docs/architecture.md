@@ -15,7 +15,7 @@ Comal is a native iPhone app that owns the user's recipes, plus a small Cloudfla
 iPhone (iOS 26+, SwiftUI, Swift 6)
  ├─ SwiftData store ── recipes, versions, meals, voice memos, outbox
  ├─ Files ──────────── photos, audio
- ├─ Voice pipeline ─── SpeechAnalyzer → corrections → Foundation Models → checks
+ ├─ Voice pipeline ─── SpeechAnalyzer → corrections → our server or Foundation Models → checks
  └─ Sync engine ────── push outbox, pull changes, background photo uploads
         │ HTTPS, bearer token
 Cloudflare Worker (Hono, TypeScript)
@@ -23,7 +23,7 @@ Cloudflare Worker (Hono, TypeScript)
  ├─ R2 ────── photos (private bucket, served through the Worker)
  ├─ Queue ─── moderation, photo and account cleanup (dead-letter queue)
  ├─ Cron ──── re-queue stuck jobs
- └─ Workers AI ── moderation, and recipe drafting for phones without Apple Intelligence
+ └─ Workers AI ── moderation, and writing recipes from transcripts, for people who agreed
 ```
 
 ## iPhone app
@@ -39,13 +39,14 @@ The memo is a saved job, `recorded → transcribed → drafted → reviewed`, so
 1. Record to an `.m4a` on disk, or import one from Files or the share sheet.
 2. Transcribe on the phone with `SpeechTranscriber`, or `DictationTranscriber` where that is unavailable. Keep word timings.
 3. Apply rules: fix mis-heard units ("£2" → "2 pounds") and resolve self-corrections ("four, no wait, five").
-4. Ask Foundation Models for the steps, as plain lines, in parts of about 300 words that end at a sentence. Then ask for the foods in every five steps.
+4. If the person is signed in and agreed, our server writes the recipe from the transcript (see "Server drafting"). A lost connection is tried once more; after any failure the phone does it.
+   On the phone, ask Foundation Models for the steps, as plain lines, in parts of about 300 words that end at a sentence. Then ask for the foods in every five steps.
    - Plain lines, not `@Generable`: filling in a structure made the model copy whole sentences, skip most of a recording and invent amounts, and it took twice as long.
    - The instructions are in the language of the recording. English ones put English into Spanish recipes.
    - If most of a part is missing from its steps, it is halved and tried again.
    - Apple's safety filter sometimes refuses ordinary kitchen talk, such as "take off their tails, rinse them and put them in". The permissive guardrails only apply to plain text answers, which is another reason for plain lines.
    - A part that is refused or doesn't finish is halved, down to one sentence. That sentence is kept as a step exactly as it was said.
-5. Check it against the transcript (`DraftChecker`). Amounts, times and servings are read from the words, not from the model. Remove anything that was never said, also "for 8 minutes over medium heat" inside a step, and pots, tools and the stove among the foods. Common foods that the model forgot are added from the steps (`CommonFoods`), and a sentence about a food that is nowhere in the recipe becomes a note. Flag amounts that came from a self-correction.
+5. Check it against the transcript (`DraftChecker`), whoever wrote it. Amounts, times and servings are read from the words, not from the model. Remove anything that was never said, also "for 8 minutes over medium heat" inside a step, and pots, tools and the stove among the foods. Common foods that the model forgot are added from the steps (`CommonFoods`), and a sentence about a food that is nowhere in the recipe becomes a note. Flag amounts that came from a self-correction.
 6. Settle the dish's name (`DishName`), in this order:
    - What was said. A title counts only if it opens the recording or follows words such as "this is" or "así queda". Being in the transcript isn't enough: the model also picks up side dishes and misheard words. If the first title doesn't count, the model is asked once per part what the speaker calls the dish, and the same rule applies to its answer.
    - What an imported recording was called, unless a phone made it up: "New Recording 12", a date, an address. It waits in the memo's draft until the recipe is written. If it shares no word with the recipe, it is marked to check.
@@ -54,7 +55,7 @@ The memo is a saved job, `recorded → transcribed → drafted → reviewed`, so
    - A misheard name still counts as said, because it is only compared with the transcript.
 7. The user reviews the draft. A flagged line can play the moment in the recording it came from.
 
-If Foundation Models can't be used, the app says why: this iPhone doesn't have them, they are switched off, still downloading, or couldn't write this recording. The middle two continue by themselves once that changes. In every case it offers to send the **transcript** to our server, after asking permission. If that is declined or fails, it opens the editor with the transcript alongside. Audio is never sent to our servers.
+If the server isn't used and Foundation Models can't be, the app says why: this iPhone doesn't have them, they are switched off, still downloading, or couldn't write this recording. The middle two continue by themselves once that changes. In every case it offers to send the **transcript** to our server, after asking permission. If that is declined or fails, it opens the editor with the transcript alongside. Audio is never sent to our servers.
 
 **In the background.** `MemoPipeline` belongs to no screen, so people can leave as soon as they stop talking.
 
@@ -123,7 +124,13 @@ Every record carries a schema number. An app that is too old to understand a rec
 
 ## Server drafting
 
-Only for phones without Apple Intelligence, only after the user agrees, and only when signed in. Transcripts are length-capped, quota is counted in D1 before the call, and a global daily limit turns the feature off. Everyone else gets the editor with the transcript alongside.
+**The server writes first, the phone is the backup** (decided December 2026). Phones on older systems have a noticeably weaker model: it missed ingredients and copied sentences instead of writing steps. On a long, messy Spanish recording, Gemma found every ingredient and wrote ten clear steps in about 17 seconds, for well under a tenth of a cent.
+
+- Only when signed in, and only after the person agreed: on the first screen, in Settings, or with "Write it again" on a draft. Signing in for something else, such as publishing, is not agreement.
+- The choice is `sendsWords`, kept on the phone. "Not now" leaves everything working, written by the phone.
+- Only the transcript is sent, and it isn't stored or logged.
+- Transcripts are capped at 40,000 characters. Quota is counted in D1 before the call: 20 a day for each person and 500 for everyone. Past that the phone writes.
+- Phones without Apple Intelligence have no backup. The recording waits and is tried again when the app opens, or can be written by hand.
 
 Gemma 4 writes the draft. It is given a strict JSON schema, but Workers AI doesn't promise to follow one, so the reply is validated and asked for once more before giving up. Cloudflare's own extraction model, Clairic, does guarantee types, but it copies exact words, so steps would keep every "um" and "no, wait".
 
@@ -134,6 +141,7 @@ Gemma 4 writes the draft. It is given a strict JSON schema, but Workers AI doesn
 | No network, or Worker down | App works; outbox waits and retries with backoff |
 | App killed while recording or drafting | Audio is on disk; the job resumes |
 | System stops the work in the background | A notification says so; it continues from the last stage when the app opens |
+| Our server can't write a recipe | The phone writes it. A phone that can't keeps the words and tries again when the app opens |
 | Speech model not downloaded yet | The memo waits as `recorded` and continues once the model arrives |
 | Duplicate or replayed request | Applied once |
 | D1 overloaded | 503; the phone retries |
