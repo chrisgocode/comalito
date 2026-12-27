@@ -12,7 +12,13 @@ struct NeedsPicturesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 Message(title: "The video doesn’t say how to make it", text: explanation) {
-                    PageLink(source: memo.source).buttonStyle(.secondaryFill).padding(.top, 6)
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let page = memo.source?.cooksPage {
+                            Link(destination: page) { Label("Open the cook’s own recipe", systemImage: "book") }
+                        }
+                        PageLink(source: memo.source)
+                    }
+                    .buttonStyle(.secondaryFill).padding(.top, 6)
                 }
                 .padding(.horizontal, Space.margin)
                 VStack(alignment: .leading, spacing: 10) {
@@ -56,7 +62,11 @@ struct NeedsPicturesView: View {
     }
 
     private var explanation: LocalizedStringKey {
-        memo.source?.kind == .link
+        if let site = memo.source?.cooksPage?.host() {
+            return
+                "The cook’s own recipe is on \(site), but Comal couldn’t read it there. It may be for subscribers. Comal can also look at the video and work out a recipe from what it shows. The amounts will be estimates."
+        }
+        return memo.source?.kind == .link
             ? "Comal found no recipe in its words, in the cook’s comments or behind their links. It can look at the video and work out a recipe from what it shows. The amounts will be estimates."
             : "Comal found no recipe in what is said or written. It can look at the video and work out a recipe from what it shows. The amounts will be estimates."
     }

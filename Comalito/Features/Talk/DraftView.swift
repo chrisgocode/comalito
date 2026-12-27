@@ -140,7 +140,7 @@ struct DraftView: View {
                         icon: "eye",
                         title: "Worked out from the video",
                         text:
-                            "Nobody told this recipe. Comal looked at what the video shows, so check the amounts and times."
+                            "Nobody says how to make this in the video, so Comal looked at what it shows. Check the amounts and times."
                     ) {
                         if let page = memo.source?.cooksPage {
                             Link("Open the cook’s own recipe", destination: page).buttonStyle(.box).padding(.top, 8)

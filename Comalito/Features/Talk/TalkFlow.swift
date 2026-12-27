@@ -472,6 +472,7 @@ private struct WritingView: View {
     private var title: LocalizedStringKey {
         switch work?.step {
         case .downloading: "Getting your iPhone ready to listen"
+        case .watching: "Watching the video"
         case .looking: "Working it out from the video"
         case .writing: memo?.isRecording == false ? "Writing the recipe" : "Writing down what you said"
         // Still being saved.
