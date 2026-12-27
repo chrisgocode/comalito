@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 /// Watches a page's video, for recipes that are only said or shown in it.
@@ -31,11 +32,31 @@ struct WatchedVideo: Sendable {
         // A silent video, or a phone without the language yet, still leaves what is shown.
         if said.isEmpty, let sound = try? await AudioFiles.sound(of: video) {
             defer { try? FileManager.default.removeItem(at: sound) }
-            said = (try? await Transcriber.transcribe(sound))?.text ?? ""
+            said = await words(in: sound)
         }
         try Task.checkCancellation()
         // The page's own subtitles are in its words already.
         let words = [page.spoken.isEmpty ? said : "", shown].filter { !$0.isEmpty }.joined(separator: "\n")
         return WatchedVideo(words: words, stills: stills)
+    }
+
+    /// Nothing if it takes too long: a phone that is still getting its languages can need minutes, or never finish.
+    private static func words(in sound: URL) async -> String {
+        let length = (try? await AVURLAsset(url: sound).load(.duration).seconds) ?? 0
+        let (heard, answer) = AsyncStream.makeStream(of: String.self)
+        let listening = Task {
+            answer.yield((try? await Transcriber.transcribe(sound))?.text ?? "")
+            answer.finish()
+        }
+        let limit = Task {
+            try await Task.sleep(for: .seconds(45 + length / 2))
+            answer.finish()
+        }
+        defer {
+            listening.cancel()
+            limit.cancel()
+        }
+        for await words in heard { return words }
+        return ""
     }
 }
