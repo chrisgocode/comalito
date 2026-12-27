@@ -122,6 +122,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 - *Corrected:* "Keep 3" (chosen) or "Use 2".
 - *Unsure:* no yellow. What is missing, the moment, "Add an amount" or "Keep “some”".
 - Answered lines collapse to a normal row with Undo until you save.
+- Every line has a quiet minus to remove it. Removed, it is struck through with Undo until you save. "Add ingredient" and "Add step" end each list.
 - Save always works. Open lines are saved as shown and stay open.
 - "Keep for later" keeps the answers and edits too. So does leaving the app.
 

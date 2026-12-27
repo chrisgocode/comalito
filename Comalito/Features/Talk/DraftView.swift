@@ -12,6 +12,8 @@ struct DraftView: View {
     @State private var flags: [RecipeDraft.Flag]
     /// Answered lines and the amount each had before, for Undo.
     @State private var answered: [UUID: String] = [:]
+    /// Lines that go away on saving. Until then they can come back.
+    @State private var removed: Set<UUID> = []
     @State private var nameCheck: RecipeDraft.NameCheck?
     @State private var editing: LineEditor.Line?
     @FocusState private var isNaming: Bool
@@ -34,7 +36,7 @@ struct DraftView: View {
         _nameCheck = State(initialValue: draft.nameCheck)
     }
 
-    private var open: [RecipeDraft.Flag] { flags.filter { answered[$0.id] == nil } }
+    private var open: [RecipeDraft.Flag] { flags.filter { answered[$0.id] == nil && !removed.contains($0.id) } }
     private var checks: Int { open.count + (nameCheck == nil ? 0 : 1) }
 
     var body: some View {
@@ -67,7 +69,7 @@ struct DraftView: View {
             }
             ToolbarItem(placement: .topBarTrailing) { play }
         }
-        .sheet(item: $editing) { LineEditor(line: $0, content: $content) }
+        .sheet(item: $editing, onDismiss: dropEmptyLines) { LineEditor(line: $0, content: $content) }
         .protectsEdits(isSaved && hasEdits)
         // Also when the app is put away, since it may not come back.
         .onChange(of: scenePhase) { if scenePhase != .active { keep() } }
@@ -84,11 +86,21 @@ struct DraftView: View {
     /// Set once it was saved before.
     private var recipe: RecipeRecord? { memo.recipeID.flatMap { model.library.recipe($0) } }
 
-    private var hasEdits: Bool { !answered.isEmpty || recipe.map { $0.content != content } ?? false }
+    private var hasEdits: Bool { !answered.isEmpty || recipe.map { $0.content != kept } ?? false }
+
+    /// The recipe without the lines that were removed.
+    private var kept: RecipeContent {
+        var kept = content
+        kept.ingredients.removeAll { removed.contains($0.id) || $0.name.isEmpty }
+        kept.steps.removeAll { removed.contains($0.id) || $0.text.isEmpty }
+        return kept
+    }
 
     /// "Keep for later" keeps what was checked too. Does nothing once the recipe is saved or the recording deleted.
     private func keep() {
-        model.save { try model.library.keepDraft(memo.id, content, openFlags: open, nameCheck: nameCheck) }
+        model.save {
+            try model.library.keepDraft(memo.id, isByHand ? content : kept, openFlags: open, nameCheck: nameCheck)
+        }
     }
 
     private var play: some View {
@@ -128,45 +140,59 @@ struct DraftView: View {
                 FormRow(title: "Serves") { ServingsMenu(servings: $content.servings) }
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach($content.ingredients) { $line in
-                        if let flag = flags.first(where: { $0.id == line.id }) {
-                            FlagView(
-                                flag: flag,
-                                line: $line,
-                                answered: $answered[line.id],
-                                url: model.library.memoURL(memo.id)
-                            ) { editing = .ingredient(line) }
-                        } else {
-                            Button {
-                                editing = .ingredient(line)
-                            } label: {
-                                AmountRow(amount: Amount.display(line.amount), name: line.name).frame(minHeight: 44)
-                                    .contentShape(.rect)
+                        RemovableLine(name: line.name, isRemoved: isRemoved(line.id)) {
+                            if let flag = flags.first(where: { $0.id == line.id }) {
+                                FlagView(
+                                    flag: flag,
+                                    line: $line,
+                                    answered: $answered[line.id],
+                                    url: model.library.memoURL(memo.id)
+                                ) { editing = .ingredient(line) }
+                            } else {
+                                Button {
+                                    editing = .ingredient(line)
+                                } label: {
+                                    AmountRow(amount: Amount.display(line.amount), name: line.name)
+                                        .frame(minHeight: 44).contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
+                    }
+                    AddLineButton(title: "Add ingredient") {
+                        let line = Ingredient()
+                        content.ingredients.append(line)
+                        editing = .ingredient(line)
                     }
                 }
                 .padding(.top, 8)
                 SectionTitle("Steps").padding(.top, 22).padding(.bottom, 4)
-                ForEach(Array(content.steps.enumerated()), id: \.element.id) { index, step in
-                    Button {
-                        editing = .step(step)
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text("\(index + 1)").type(.amount).frame(minWidth: 26, alignment: .leading)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(step.text).type(.body)
-                                if let minutes = step.minutes {
-                                    Text(minutes.durationText).type(.supporting).foregroundStyle(Color.secondaryInk)
+                ForEach(content.steps) { step in
+                    RemovableLine(name: step.text, isRemoved: isRemoved(step.id)) {
+                        Button {
+                            editing = .step(step)
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text(number(of: step)).type(.amount).frame(minWidth: 26, alignment: .leading)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(step.text).type(.body)
+                                    if let minutes = step.minutes {
+                                        Text(minutes.durationText).type(.supporting).foregroundStyle(Color.secondaryInk)
+                                    }
                                 }
                             }
+                            .multilineTextAlignment(.leading)
+                            .padding(.vertical, 7)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(.rect)
                         }
-                        .multilineTextAlignment(.leading)
-                        .padding(.vertical, 7)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(.rect)
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                }
+                AddLineButton(title: "Add step") {
+                    let step = Step()
+                    content.steps.append(step)
+                    editing = .step(step)
                 }
                 if !content.notes.isEmpty {
                     SectionTitle("Notes").padding(.top, 22).padding(.bottom, 6)
@@ -178,13 +204,33 @@ struct DraftView: View {
             .padding(.bottom, 24)
             .animation(.easeInOut(duration: 0.3), value: answered)
             .animation(.easeInOut(duration: 0.3), value: nameCheck)
+            .animation(.easeInOut(duration: 0.3), value: removed)
         }
         .scrollDismissesKeyboard(.interactively)
     }
 
+    private func isRemoved(_ id: UUID) -> Binding<Bool> {
+        Binding(
+            get: { removed.contains(id) },
+            set: { if $0 { removed.insert(id) } else { removed.remove(id) } }
+        )
+    }
+
+    /// Counts only the steps that stay.
+    private func number(of step: Step) -> String {
+        let before = content.steps.prefix { $0.id != step.id }
+        return "\(before.count { !removed.contains($0.id) } + 1)"
+    }
+
+    /// A new line that was closed without writing anything.
+    private func dropEmptyLines() {
+        content.ingredients.removeAll { $0.name.isEmpty }
+        content.steps.removeAll { $0.text.isEmpty }
+    }
+
     private func save() {
         var id: UUID?
-        var checked = content.tidied()
+        var checked = (isByHand ? content : kept).tidied()
         if !isSaved { checked.rim = .suggested(title: checked.title, ingredients: checked.ingredients) }
         guard model.save({ id = try model.library.finishMemo(memo.id, as: checked, openFlags: open) }) else { return }
         dismiss()
@@ -210,6 +256,45 @@ struct ServingsMenu: View {
             }
             .frame(minHeight: 44)
         }
+    }
+}
+
+/// A line with a button to remove it. Removed, it stays as a struck row with Undo until the recipe is saved.
+private struct RemovableLine<Content: View>: View {
+    var name: String
+    @Binding var isRemoved: Bool
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if isRemoved {
+            HStack {
+                Text(name).type(.body).strikethrough().lineLimit(1).foregroundStyle(Color.secondaryInk)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("Removed: \(name)")
+                Button("Undo") { isRemoved = false }.type(.button).frame(minHeight: 44)
+            }
+        } else {
+            HStack(alignment: .top, spacing: 4) {
+                content.frame(maxWidth: .infinity, alignment: .leading)
+                Button("Remove \(name)", systemImage: "minus.circle") { isRemoved = true }
+                    .labelStyle(.iconOnly).foregroundStyle(Color.secondaryInk)
+                    .frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+private struct AddLineButton: View {
+    var title: LocalizedStringKey
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: "plus").type(.button)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 }
 
