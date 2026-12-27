@@ -39,17 +39,19 @@ The memo is a saved job, `recorded → transcribed → drafted → reviewed`, so
 1. Record to an `.m4a` on disk, or import one from Files or the share sheet.
 2. Transcribe on the phone with `SpeechTranscriber`, or `DictationTranscriber` where that is unavailable. Keep word timings.
 3. Apply rules: fix mis-heard units ("£2" → "2 pounds") and resolve self-corrections ("four, no wait, five").
-4. Stream a structured recipe from Foundation Models. Long transcripts are split at sentence boundaries and merged.
+4. Stream a structured recipe from Foundation Models, in parts of about 300 words that end at a sentence. With longer ones the model tends to repeat a step until it runs out of room.
+   - Apple's safety filter sometimes refuses ordinary kitchen talk, such as "take off their tails, rinse them and put them in". The permissive guardrails only apply to plain text answers, not to structured ones.
+   - A part that is refused or doesn't finish is halved, down to one sentence. That sentence is reworded neutrally as plain text and tried again, or else kept as a step exactly as it was said.
 5. Check it against the transcript. Remove anything that was never said. Flag amounts that came from a self-correction.
 6. The user reviews the draft. A flagged line can play the moment in the recording it came from.
 
-If Foundation Models are unavailable, the app offers to send the **transcript** to our server, after asking permission. If that is declined or fails, it opens the editor with the transcript alongside. Audio is never sent to our servers.
+If Foundation Models can't be used, the app says why: this iPhone doesn't have them, they are switched off, still downloading, or couldn't write this recording. The middle two continue by themselves once that changes. In every case it offers to send the **transcript** to our server, after asking permission. If that is declined or fails, it opens the editor with the transcript alongside. Audio is never sent to our servers.
 
 **In the background.** `MemoPipeline` belongs to no screen, so people can leave as soon as they stop talking.
 
 - `RecipeWork` asks for a `BGContinuedProcessingTask` when someone starts a recipe. The system shows its progress and lets people stop it. If the system refuses, the app still has the half minute every app gets.
 - When the time runs out, the recording is paused at its last saved stage and continues when the app opens.
-- Foundation Models limits apps in the background. That error means "later", so it is tried again after 3, 10 and 25 seconds, and then paused. Any other error means this phone can't write it.
+- Foundation Models limits apps in the background. That error means "later", so it is tried again after 3, 10 and 25 seconds, and then paused. Everything else is told apart as described above, and logged under the category `RecipeWriter`.
 - `Notices` sends a local notification when a recipe is ready, needs the person, or was paused. No server or push is involved.
 - The speech languages download at first launch, so the first recording doesn't have to wait for them.
 - The simulator has no continued background tasks. Check changes here on an iPhone.
@@ -99,7 +101,7 @@ Every record carries a schema number. An app that is too old to understand a rec
 - Sign in with Apple. The Worker verifies Apple's token and nonce, then issues a 30-minute signed access token and a refresh token, stored as a hash with one row per device. Refresh tokens don't rotate, because a lost reply during rotation could sign the user out. Sign-out deletes the row, and unused ones expire.
 - Every private query filters by owner. Sync writes require an active account in the same batch; other writes check it first, and the final deletion pass clears anything that slipped between. Private objects answer 404, not 403.
 - Photo access comes from the recipe's publication or from ownership, never from knowing the photo's ID.
-- Deleting an account blocks writes at once and hides public recipes. A job then erases rows and photos, removes the name from fork credits, and revokes the Apple token. It runs again after the last access token has expired.
+- Deleting an account blocks writes at once and hides public recipes. The row lets go of the Apple Account and handle right away, so the same person can start over at once. A job then erases rows and photos, removes the name from fork credits, and revokes the Apple token. It runs again after the last access token has expired.
 
 ## Sharing and safety
 

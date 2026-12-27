@@ -10,15 +10,19 @@ import Observation
         var prepare: @Sendable () async -> Void
         var listen: @Sendable (URL) -> AsyncThrowingStream<Transcriber.Listening, any Error>
         var write: @Sendable (Transcript) -> AsyncThrowingStream<RecipeDraft, any Error>
+        /// What keeps the writing model from working right now.
+        var obstacle: @Sendable () -> RecipeWriter.Failure?
 
         public init(
             prepare: @escaping @Sendable () async -> Void = {},
             listen: @escaping @Sendable (URL) -> AsyncThrowingStream<Transcriber.Listening, any Error>,
-            write: @escaping @Sendable (Transcript) -> AsyncThrowingStream<RecipeDraft, any Error>
+            write: @escaping @Sendable (Transcript) -> AsyncThrowingStream<RecipeDraft, any Error>,
+            obstacle: @escaping @Sendable () -> RecipeWriter.Failure? = { nil }
         ) {
             self.prepare = prepare
             self.listen = listen
             self.write = write
+            self.obstacle = obstacle
         }
 
         public static let onDevice = Models(
@@ -28,7 +32,8 @@ import Observation
                 RecipeWriter.warmUp()
                 return Transcriber.listen(to: url)
             },
-            write: RecipeWriter.write
+            write: RecipeWriter.write,
+            obstacle: { RecipeWriter.obstacle }
         )
     }
 
@@ -104,9 +109,22 @@ import Observation
         }
     }
 
-    /// Continues what was cut off. Call when the app comes back.
+    /// Continues what was cut off, or waited for a switch in Settings. Call when the app comes back.
     public func resumePaused() {
-        for memo in library.openMemos() where memo.stage != .drafted && memo.problem == nil { process(memo.id) }
+        let canWrite = models.obstacle() == nil
+        for memo in library.openMemos() where memo.stage != .drafted {
+            switch memo.problem {
+            case nil: process(memo.id)
+            case .appleIntelligenceOff, .waitingForWriter: if canWrite { process(memo.id) }
+            case .waitingForSpeechModel, .nothingHeard, .cannotWrite, .writingFailed: break
+            }
+        }
+    }
+
+    /// Starts one recording because the person asked, so they also hear about a problem it had before.
+    public func start(_ id: UUID) {
+        set(nil, on: id)
+        process(id)
     }
 
     /// Starts or continues one recording. Does nothing if it is already running.
@@ -173,8 +191,14 @@ import Observation
         } catch Transcriber.Failure.unavailable {
             set(.waitingForSpeechModel, on: id)
             return true
-        } catch RecipeWriter.Failure.unavailable {
-            set(.cannotWrite, on: id)
+        } catch let failure as RecipeWriter.Failure {
+            switch failure {
+            case .busy: return false
+            case .unavailable: set(.cannotWrite, on: id)
+            case .switchedOff: set(.appleIntelligenceOff, on: id)
+            case .downloading: set(.waitingForWriter, on: id)
+            case .failed: set(.writingFailed, on: id)
+            }
             return true
         } catch {
             return false

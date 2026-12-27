@@ -39,6 +39,12 @@ enum Notices {
             case .nothingHeard: content.body = String(localized: "Comal didn’t hear a recipe in that recording.")
             case .cannotWrite:
                 content.body = String(localized: "This iPhone can’t write it by itself. Choose what to do.")
+            case .appleIntelligenceOff:
+                content.body = String(localized: "Turn on Apple Intelligence, so your iPhone can write it.")
+            case .waitingForWriter:
+                content.body = String(localized: "Your iPhone is still downloading Apple Intelligence.")
+            case .writingFailed:
+                content.body = String(localized: "Your iPhone couldn’t write this one. Choose what to do.")
             case .waitingForSpeechModel:
                 content.body = String(localized: "Connect to Wi-Fi, so your iPhone can download the language it needs.")
             case nil: return

@@ -230,6 +230,32 @@ func arroz(_ title: String = "Arroz con pollo", garlic: String = "4") -> RecipeC
         #expect(memo.transcript == words)
     }
 
+    @Test func `continues by itself once Apple Intelligence is switched on`() async throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        try library.addMemo(id, duration: 60)
+        let isOff = Mutex(true)
+        let models = MemoPipeline.Models(
+            listen: hear(Transcript(text: "four garlic cloves", language: "en")),
+            write: { [write = write(.init(content: arroz()))] transcript in
+                isOff.withLock { $0 }
+                    ? AsyncThrowingStream { $0.finish(throwing: RecipeWriter.Failure.switchedOff) } : write(transcript)
+            },
+            obstacle: { isOff.withLock { $0 } ? .switchedOff : nil }
+        )
+        let memos = MemoPipeline(library: library, models: models)
+        memos.process(id)
+        _ = try await settled(id, in: library) { $0.problem == .appleIntelligenceOff }
+        while !memos.work.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        memos.resumePaused()
+        #expect(memos.work.isEmpty)
+
+        isOff.withLock { $0 = false }
+        memos.resumePaused()
+        let memo = try await settled(id, in: library) { $0.stage == .drafted }
+        #expect(memo.problem == nil)
+    }
+
     @Test func `a phone that is busy in the background pauses the recipe, and it continues later`() async throws {
         let library = try temporaryLibrary()
         let id = UUID()

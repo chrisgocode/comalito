@@ -253,7 +253,8 @@ private struct MemoView: View {
             } else if let memo, let problem = memo.problem {
                 switch problem {
                 case .nothingHeard: nothingHeard(memo)
-                case .cannotWrite: CannotWriteView(memo: memo)
+                case .cannotWrite, .appleIntelligenceOff, .waitingForWriter, .writingFailed:
+                    CannotWriteView(memo: memo, problem: problem)
                 case .waitingForSpeechModel: waiting
                 }
             } else if model.session.memos.paused.contains(id) {
@@ -480,9 +481,10 @@ struct FlaggedLine: View {
     }
 }
 
-/// No Apple Intelligence. Shows exactly what would be sent, and sends it only if the person agrees.
+/// This iPhone didn't write it, and why. Shows exactly what would be sent, and sends it only if the person agrees.
 private struct CannotWriteView: View {
     var memo: MemoRecord
+    var problem: MemoRecord.Problem
 
     @Environment(AppModel.self) private var model
     @AppStorage(SettingsView.alwaysSendsWords) private var alwaysSends = false
@@ -491,10 +493,13 @@ private struct CannotWriteView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Message(
-                    title: "This iPhone can’t write the recipe by itself",
-                    text: "Comal can send your words to its server to write it. The recording stays on this iPhone."
-                ) {}
+                Message(title: title, text: explanation) {
+                    if problem != .cannotWrite {
+                        Button("Try again") { model.write(memo.id) }.buttonStyle(.secondaryFill).padding(.top, 8)
+                    }
+                }
+                Text("Or let Comal’s server write it from your words. The recording stays on this iPhone.")
+                    .type(.body).foregroundStyle(Color.secondaryInk)
                 SectionTitle("What is sent")
                 Text(memo.transcript.map(RecipeWriter.wordsToSend) ?? "")
                     .type(.body)
@@ -518,6 +523,26 @@ private struct CannotWriteView: View {
         }
         .toolbar { ToolbarItem(placement: .cancellationAction) { DeleteMemoButton(id: memo.id) } }
         .task { if alwaysSends, model.session.account != nil { send() } }
+    }
+
+    private var title: LocalizedStringKey {
+        switch problem {
+        case .appleIntelligenceOff: "Apple Intelligence is off"
+        case .waitingForWriter: "Your iPhone is still getting ready"
+        case .writingFailed: "Your iPhone couldn’t write this one"
+        default: "This iPhone can’t write the recipe by itself"
+        }
+    }
+
+    private var explanation: LocalizedStringKey {
+        switch problem {
+        case .appleIntelligenceOff:
+            "Your iPhone needs it to write recipes. Turn it on in Settings, under Apple Intelligence & Siri. Comal goes on when you come back."
+        case .waitingForWriter:
+            "It’s downloading Apple Intelligence, which can take a while. Keep it on Wi-Fi and charging. Comal goes on when you open it again."
+        case .writingFailed: "Your words and your recording are safe."
+        default: "It needs an iPhone that has Apple Intelligence. Your words and your recording are safe."
+        }
     }
 
     private func send() {

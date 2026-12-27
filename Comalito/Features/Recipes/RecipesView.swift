@@ -206,7 +206,9 @@ private struct MemoRow: View {
     private var detail: LocalizedStringKey {
         switch (memo.stage, memo.problem) {
         case (.drafted, _): "Ready to check"
-        case (_, .cannotWrite): "Needs you to continue"
+        case (_, .cannotWrite), (_, .writingFailed): "Needs you to continue"
+        case (_, .appleIntelligenceOff): "Needs Apple Intelligence"
+        case (_, .waitingForWriter): "Waiting for Apple Intelligence"
         case (_, .nothingHeard): "No recipe in that recording"
         case (_, .waitingForSpeechModel): "Waiting for the language download"
         default: "Not finished yet"

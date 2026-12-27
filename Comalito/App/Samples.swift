@@ -82,8 +82,13 @@
                         let whole = await Sample.draft
                         let lines = whole.content.ingredients.count
                         // Launching with `-cannotWrite YES` shows what happens without Apple Intelligence.
-                        if UserDefaults.standard.bool(forKey: "cannotWrite") {
-                            return continuation.finish(throwing: RecipeWriter.Failure.unavailable)
+                        // So do `-switchedOff YES`, `-writerDownloading YES` and `-writingFails YES`.
+                        let failures: [String: RecipeWriter.Failure] = [
+                            "cannotWrite": .unavailable, "switchedOff": .switchedOff,
+                            "writerDownloading": .downloading, "writingFails": .failed,
+                        ]
+                        if let failure = failures.first(where: { UserDefaults.standard.bool(forKey: $0.key) }) {
+                            return continuation.finish(throwing: failure.value)
                         }
                         if UserDefaults.standard.bool(forKey: "nothingHeard") {
                             continuation.yield(RecipeDraft(content: RecipeContent()))

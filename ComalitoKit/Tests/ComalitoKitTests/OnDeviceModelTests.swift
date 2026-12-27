@@ -41,6 +41,18 @@ struct OnDeviceModelTests {
         #expect(draft.content.steps.count >= 4)
     }
 
+    /// Apple's filter refuses the sentence about the chiles, and long talk makes the model repeat itself.
+    @Test(.timeLimit(.minutes(5))) func `writes words that Apple's filter refuses`() async throws {
+        let said = """
+            Agarras una olla y acomodas seis piezas de pollo. Y agarras unos dos chiles, le quitas la cola, los \
+            enjuagas y se los pones también ahí adentro.
+            """
+        let draft = try await draft(from: Transcript(text: said, language: "es"))
+        show(draft)
+        #expect(draft.content.ingredients.contains { $0.name.localizedCaseInsensitiveContains("chile") })
+        #expect(draft.content.steps.contains { $0.text.localizedCaseInsensitiveContains("cola") })
+    }
+
     @Test(.timeLimit(.minutes(5))) func `writes the Spanish recording in Spanish`() async throws {
         let transcript = try await Transcriber.transcribe(recording("spanish"))
         print(transcript.text)

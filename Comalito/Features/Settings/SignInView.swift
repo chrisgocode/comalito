@@ -117,9 +117,6 @@ struct SignInView: View {
                 try await signIn()
                 model.libraryChanged()
                 await model.continueSignIn()
-            } catch let error as ServerError where error.code == "account_deleting" {
-                problem = "Your old account is still being deleted. Try again in an hour."
-                nonce = Self.makeNonce()
             } catch {
                 problem = "Comal couldn’t sign you in. Check your connection and try again."
                 nonce = Self.makeNonce()

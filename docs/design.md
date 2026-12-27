@@ -131,6 +131,8 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 | Stopped by a call | Keep talking (adds to the same recording), Write the recipe |
 | Nothing understood | The words heard, the recording, Talk, Type |
 | Stopped halfway | Go on. It also continues by itself when the app opens |
+| Apple Intelligence is off, or still downloading | What to do, Try again, and the same choices as below. Continues by itself |
+| Couldn't write this one | Try again, and the same choices as below |
 | No Apple Intelligence | The exact words to be sent, Send the words, Write it yourself |
 
 Write it yourself: transcript above, form below. Tap a word to hear it from there. With the keyboard up the transcript shrinks to three lines.

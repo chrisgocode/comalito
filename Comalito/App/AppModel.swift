@@ -73,7 +73,7 @@ import UIKit
 
     /// Starts or continues a recording's recipe, also while the app is closed.
     func write(_ memo: UUID) {
-        session.memos.process(memo)
+        session.memos.start(memo)
         work.keepGoing(memo)
     }
 

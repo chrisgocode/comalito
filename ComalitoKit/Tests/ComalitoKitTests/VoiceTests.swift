@@ -39,6 +39,17 @@ import Testing
     }
 }
 
+@Suite struct PartsTests {
+    @Test func `halves at the sentence nearest the middle, and stops at one sentence`() {
+        let halves = RecipeWriter.halve("Cut it. Add two onions and stir. Salt.")
+        #expect(halves == ["Cut it.", "Add two onions and stir. Salt."])
+        #expect(RecipeWriter.halve("Take off their tails, rinse them and put them in.") == nil)
+        // Some recordings come without any punctuation.
+        let endless = Array(repeating: "stir", count: 60).joined(separator: " ")
+        #expect(RecipeWriter.halve(endless)?.joined(separator: " ") == endless)
+    }
+}
+
 @Suite struct DraftCheckerTests {
     private func check(_ said: String, _ written: WrittenRecipe, language: String = "en") -> RecipeDraft {
         let transcript = Transcript(text: said, language: language)

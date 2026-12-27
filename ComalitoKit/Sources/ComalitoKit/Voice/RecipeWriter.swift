@@ -1,21 +1,33 @@
 import Foundation
 import FoundationModels
+import OSLog
 
 /// Writes a recipe from a transcript with Apple's on-device language model.
 public enum RecipeWriter {
     public enum Failure: Error {
-        /// No Apple Intelligence on this phone, it is switched off, or the model couldn't answer.
+        /// This phone can't run Apple Intelligence.
         case unavailable
+        case switchedOff
+        /// Apple Intelligence is on, but its model is still coming in.
+        case downloading
         /// The phone holds the model back for now, mostly while the app is in the background. The same words work later.
         case busy
+        case failed
     }
 
-    /// Whether the model says it can work. A call can still fail, and must be treated the same way.
-    public static var isAvailable: Bool { model.isAvailable }
+    /// What keeps the model from working, if anything. A call can still fail.
+    public static var obstacle: Failure? {
+        switch model.availability {
+        case .available: nil
+        case .unavailable(.appleIntelligenceNotEnabled): .switchedOff
+        case .unavailable(.modelNotReady): .downloading
+        case .unavailable: .unavailable
+        }
+    }
 
     /// Loads the model early, while the person is still talking.
     public static func warmUp() {
-        guard isAvailable else { return }
+        guard obstacle == nil else { return }
         LanguageModelSession(model: model).prewarm()
     }
 
@@ -24,18 +36,31 @@ public enum RecipeWriter {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    guard isAvailable else { throw Failure.unavailable }
+                    if let obstacle { throw obstacle }
                     let resolved = SelfCorrections.resolve(transcript)
                     let checker = DraftChecker(transcript: transcript, resolved: resolved)
                     var ids = StableIDs()
                     var whole = WrittenRecipe()
-                    for part in split(resolved.text) {
-                        for try await partial in write(part, language: transcript.language) {
-                            var soFar = whole
-                            soFar.append(partial.finishedLines)
-                            continuation.yield(ids.apply(to: checker.check(soFar, finished: false)))
-                            try Task.checkCancellation()
-                            if partial.isComplete { whole.append(partial.recipe) }
+                    var parts = split(resolved.text)
+                    while !parts.isEmpty {
+                        let part = parts.removeFirst()
+                        do {
+                            for try await partial in write(part, language: transcript.language) {
+                                var soFar = whole
+                                soFar.append(partial.finishedLines)
+                                continuation.yield(ids.apply(to: checker.check(soFar, finished: false)))
+                                try Task.checkCancellation()
+                                if partial.isComplete { whole.append(partial.recipe) }
+                            }
+                        } catch  where isAboutTheWords(error) {
+                            log.notice(
+                                "Trying a part again in another way: \(String(reflecting: error), privacy: .public)"
+                            )
+                            if let halves = halve(part) {
+                                parts.insert(contentsOf: halves, at: 0)
+                            } else {
+                                whole.append(try await writeCarefully(part, language: transcript.language, checker))
+                            }
                         }
                     }
                     continuation.yield(ids.apply(to: checker.check(whole)))
@@ -43,7 +68,8 @@ public enum RecipeWriter {
                 } catch is CancellationError {
                     continuation.finish(throwing: CancellationError())
                 } catch {
-                    continuation.finish(throwing: isTemporary(error) ? Failure.busy : Failure.unavailable)
+                    log.error("Couldn't write a recipe: \(String(reflecting: error), privacy: .public)")
+                    continuation.finish(throwing: failure(for: error))
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
@@ -58,24 +84,47 @@ public enum RecipeWriter {
     /// The words to send when this phone can't write the recipe itself.
     public static func wordsToSend(_ transcript: Transcript) -> String { SelfCorrections.resolve(transcript).text }
 
-    private static func isTemporary(_ error: any Error) -> Bool {
+    private static let log = Logger(subsystem: "com.chrisgo.comalito", category: "RecipeWriter")
+
+    private static func failure(for error: any Error) -> Failure {
+        if let failure = error as? Failure { return failure }
         if #available(iOS 27, macOS 27, *) {
             switch error as? LanguageModelError {
-            case .rateLimited, .timeout: return true
+            case .rateLimited, .timeout: return .busy
             default: break
             }
-            if case .concurrentRequests = error as? LanguageModelSession.Error { return true }
+            if case .concurrentRequests = error as? LanguageModelSession.Error { return .busy }
         }
         switch error as? LanguageModelSession.GenerationError {
-        case .rateLimited, .concurrentRequests: return true
+        case .rateLimited, .concurrentRequests: return .busy
+        case .assetsUnavailable: return .downloading
+        default: return obstacle ?? .failed
+        }
+    }
+
+    /// The model can work, but not with these words in one go. A shorter or reworded piece often does.
+    private static func isAboutTheWords(_ error: any Error) -> Bool {
+        if error is Unfinished { return true }
+        if #available(iOS 27, macOS 27, *) {
+            switch error as? LanguageModelError {
+            case .guardrailViolation, .refusal, .contextSizeExceeded: return true
+            default: break
+            }
+        }
+        switch error as? LanguageModelSession.GenerationError {
+        case .guardrailViolation, .refusal, .exceededContextWindowSize, .decodingFailure: return true
         default: return false
         }
     }
 
     // MARK: - Model
 
-    // The default guardrails refuse ordinary kitchen talk about knives, blood and alcohol.
+    // The default guardrails refuse ordinary kitchen talk, such as "take off their tails, rinse them and put them in".
+    // These let it pass, but only when the model answers with text. Writing `Generated` keeps the default ones.
     private static var model: SystemLanguageModel { SystemLanguageModel(guardrails: .permissiveContentTransformations) }
+
+    /// The model answered, but not with a whole recipe.
+    private enum Unfinished: Error { case stuck, cutOff }
 
     private struct Partial {
         var recipe: WrittenRecipe
@@ -103,10 +152,14 @@ public enum RecipeWriter {
                     let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 1800)
                     let stream = session.streamResponse(to: text, generating: Generated.self, options: options)
                     var last = WrittenRecipe()
+                    var isWhole = false
                     for try await snapshot in stream {
                         last = WrittenRecipe(snapshot.content)
+                        if last.isStuck { throw Unfinished.stuck }
+                        isWhole = snapshot.rawContent.isComplete
                         continuation.yield(Partial(recipe: last, isComplete: false))
                     }
+                    guard isWhole else { throw Unfinished.cutOff }
                     continuation.yield(Partial(recipe: last, isComplete: true))
                     continuation.finish()
                 } catch {
@@ -117,19 +170,61 @@ public enum RecipeWriter {
         }
     }
 
+    /// For one sentence that was refused. Rewords it neutrally first, and otherwise keeps it as it was said.
+    private static func writeCarefully(
+        _ sentence: String,
+        language: String,
+        _ checker: DraftChecker
+    ) async throws -> WrittenRecipe {
+        let name = name(of: language)
+        do {
+            let session = LanguageModelSession(
+                model: model,
+                instructions: """
+                    The user gives one sentence from someone explaining a recipe aloud. Rewrite it in \(name) as a \
+                    short, neutral instruction for a cookbook. Name each food instead of "it" or "them". Keep every \
+                    amount and time. Answer with the instruction only.
+                    """
+            )
+            let neutral = try await session.respond(to: sentence, options: .init(samplingMode: .greedy)).content
+            var recipe = WrittenRecipe()
+            for try await partial in write(neutral, language: language) { recipe = partial.recipe }
+            if !checker.check(recipe).isEmpty { return recipe }
+        } catch  where isAboutTheWords(error) {}
+        try Task.checkCancellation()
+        return WrittenRecipe(steps: [.init(text: sentence)])
+    }
+
+    private static func name(of language: String) -> String { language.hasPrefix("es") ? "Spanish" : "English" }
+
     private static func instructions(language: String) -> String {
-        let name = language.hasPrefix("es") ? "Spanish" : "English"
+        let name = name(of: language)
         return """
             The user gives a speech-to-text transcript of someone explaining a recipe. Write it down as a recipe. \
             Write every field in \(name), the language of the transcript; never translate. Use only what was said. \
-            List every food mentioned as an ingredient, including salt, oil, spices and garnishes, in order. \
+            List every food mentioned as an ingredient, including salt, oil, spices and garnishes, in order, \
+            but never pots, spoons or other tools. \
             Keep the steps in the order they were said and keep the speaker's cues for heat, time and doneness. \
             Start a new step for each thing to do, and leave out chatter such as "okay", "um" and "so".
             """
     }
 
-    /// The model reads and writes within 4,096 tokens, so long recordings go in parts that end at a sentence.
-    static func split(_ text: String, limit: Int = 650) -> [String] {
+    /// Two pieces that end at a sentence, or at a comma. Nothing if it is only a few words.
+    static func halve(_ text: String) -> [String]? {
+        let words = text.split(separator: " ")
+        func cut(after marks: String) -> Int? {
+            let ends = words.indices.dropLast().filter { marks.contains(words[$0].last ?? " ") }
+            return ends.min { abs($0 + 1 - words.count / 2) < abs($1 + 1 - words.count / 2) }
+        }
+        guard let end = cut(after: ".!?…") ?? (words.count > 40 ? cut(after: ",;") ?? words.count / 2 : nil) else {
+            return nil
+        }
+        return [words[...end], words[(end + 1)...]].map { $0.joined(separator: " ") }
+    }
+
+    /// The model reads and writes within 4,096 tokens, and starts to repeat itself long before that.
+    /// So long recordings go in parts that end at a sentence.
+    static func split(_ text: String, limit: Int = 300) -> [String] {
         var parts: [String] = []
         var current: [Substring] = []
         for word in text.split(separator: " ") {
@@ -203,6 +298,12 @@ private struct GeneratedStep {
 }
 
 extension WrittenRecipe {
+    /// The model sometimes writes the same step until it runs out of room.
+    fileprivate var isStuck: Bool {
+        let done = steps.dropLast().suffix(3)
+        return done.count == 3 && Set(done.map(\.text)).count == 1
+    }
+
     fileprivate init(_ partial: Generated.PartiallyGenerated) {
         self.init(
             title: partial.title ?? "",

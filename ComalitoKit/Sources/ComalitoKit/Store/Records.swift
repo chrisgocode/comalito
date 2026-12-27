@@ -209,8 +209,14 @@ public struct PhotoCrop: Codable, Hashable, Sendable {
         /// The speech model isn't on this phone yet.
         case waitingForSpeechModel
         case nothingHeard
-        /// No Apple Intelligence. The words can be sent to our server, if the person agrees.
+        // For all of these, the words can be sent to our server if the person agrees.
+        /// This phone can't run Apple Intelligence.
         case cannotWrite
+        case appleIntelligenceOff
+        /// Apple Intelligence is on, but its model isn't on this phone yet.
+        case waitingForWriter
+        /// The model works, but not with these words.
+        case writingFailed
     }
 
     @Attribute(.unique) public private(set) var id: UUID
