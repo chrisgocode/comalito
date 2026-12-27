@@ -24,6 +24,8 @@ struct Plate: View {
 
     @Environment(\.photos) private var photos
     @State private var image: UIImage?
+    /// Until then the photo may still arrive.
+    @State private var hasTried = false
 
     init(photoID: UUID? = nil, crop: PhotoCrop? = nil, rim: Rim, label: String? = nil, diameter: CGFloat) {
         self.photoID = photoID
@@ -49,6 +51,8 @@ struct Plate: View {
         Group {
             if let image {
                 CroppedPhoto(image: image, crop: crop ?? .centred, diameter: diameter)
+            } else if photoID != nil, !hasTried {
+                Circle().fill(Color.fill)
             } else {
                 enamel
             }
@@ -59,6 +63,7 @@ struct Plate: View {
             guard let photoID else { return image = nil }
             let loaded = await photos.load(photoID, Self.size(diameter))
             if let loaded { image = loaded }
+            if !Task.isCancelled { hasTried = true }
         }
     }
 

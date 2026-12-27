@@ -149,6 +149,10 @@ enum Destination: Hashable {
     case mealsOf(UUID)
     /// What somebody else at home cooked.
     case plate(UUID)
+    case post(UUID)
+    /// The same, ready to answer.
+    case replies(UUID)
+    case following, followers
 
     @ViewBuilder var screen: some View {
         switch self {
@@ -159,6 +163,10 @@ enum Destination: Hashable {
         case .person(let id): ProfileView(personID: id)
         case .mealsOf(let id): RecipeMealsView(recipeID: id)
         case .plate(let id): PlateView(id: id)
+        case .post(let id): PostView(id: id)
+        case .replies(let id): PostView(id: id, isReplying: true)
+        case .following: FollowingView()
+        case .followers: FollowersView()
         }
     }
 }
@@ -232,7 +240,7 @@ extension RecipeRow {
 
 extension Date {
     /// "today", "yesterday", "on Friday" or "on 3 May".
-    fileprivate var asWhen: String {
+    var asWhen: String {
         let (today, day) = (Day(), Day(self))
         if day >= today { return String(localized: "today") }
         if day == today.adding(-1) { return String(localized: "yesterday") }

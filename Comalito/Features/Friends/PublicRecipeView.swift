@@ -60,7 +60,9 @@ struct PublicRecipeView: View {
         .toolbarVisibility(.hidden, for: .tabBar)
         .safeAreaBar(edge: .bottom) { action.padding(.horizontal, Space.margin).padding(.bottom, 4) }
         .toolbar { toolbar }
-        .sheet(isPresented: $isReporting) { ReportView(person: author, recipe: recipe) }
+        .sheet(isPresented: $isReporting) {
+            ReportView(person: author.id, name: author.name, about: .recipe(recipe.recipeId))
+        }
     }
 
     private var authorLink: some View {
@@ -126,7 +128,7 @@ struct PublicRecipeView: View {
                 .confirmationDialog("Block \(author.name)?", isPresented: $isBlocking, titleVisibility: .visible) {
                     Button("Block", role: .destructive, action: block)
                 } message: {
-                    Text("You won’t see each other’s recipes or profiles. Recipes you already made yours stay.")
+                    Text("You won’t see each other’s meals, recipes or replies. Recipes you already made yours stay.")
                 }
             }
         }
@@ -135,14 +137,7 @@ struct PublicRecipeView: View {
     private func follow(_ new: Bool) { model.follow(author, new) { follows = new } }
 
     private func block() {
-        Task {
-            do {
-                try await model.session.api.setBlocked(author.id, true)
-                dismiss()
-            } catch {
-                model.problem = "That didn’t work. Check your connection and try again."
-            }
-        }
+        Task { if await model.block(author.id) { dismiss() } }
     }
 }
 
@@ -194,8 +189,16 @@ struct LinkedRecipeView: View {
 }
 
 struct ReportView: View {
-    var person: Person
-    var recipe: PublicRecipe?
+    enum Subject: Hashable {
+        case person
+        case recipe(UUID)
+        case meal(UUID)
+        case reply(UUID, post: UUID)
+    }
+
+    var person: UUID
+    var name: String
+    var about: Subject
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -210,12 +213,12 @@ struct ReportView: View {
                         Message(
                             title: "Thank you",
                             text:
-                                "Someone will look at it. You can also block \(person.name), so you don’t see each other."
+                                "Someone will look at it. You can also block \(name), so you don’t see each other."
                         ) {}
                     } else {
-                        Text("What’s wrong with it? \(person.name) won’t be told who reported it.")
+                        Text("What’s wrong with it? \(name) won’t be told who reported it.")
                             .type(.body).foregroundStyle(Color.ink).padding(.bottom, 10)
-                        ForEach(ReportReason.allCases, id: \.self) { option in
+                        ForEach(reasons, id: \.self) { option in
                             ChoiceRow(title: option.title, isChosen: reason == option) { reason = option }
                         }
                     }
@@ -233,7 +236,7 @@ struct ReportView: View {
                 }
                 .buttonStyle(.primary).padding(.horizontal, Space.margin)
             }
-            .navigationTitle(recipe == nil ? "Report \(person.name)" : "Report this recipe")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
@@ -242,11 +245,35 @@ struct ReportView: View {
         .presentsMessages()
     }
 
+    private var title: LocalizedStringKey {
+        switch about {
+        case .person: "Report \(name)"
+        case .recipe: "Report this recipe"
+        case .meal: "Report this meal"
+        case .reply: "Report this reply"
+        }
+    }
+
+    /// Only a recipe is supposed to be one, or can be cooked from.
+    private var reasons: [ReportReason] {
+        switch about {
+        case .recipe, .person: ReportReason.allCases
+        case .meal, .reply: ReportReason.allCases.filter { $0 != .notARecipe && $0 != .dangerous }
+        }
+    }
+
     private func send() {
         guard let reason else { return }
         Task {
             do {
-                try await model.session.api.report(person: person.id, recipe: recipe?.recipeId, reason: reason)
+                let api = model.session.api
+                switch about {
+                case .person: try await api.report(person: person, reason: reason)
+                case .recipe(let id): try await api.report(person: person, recipe: id, reason: reason)
+                case .meal(let id): try await api.report(person: person, post: id, reason: reason)
+                case .reply(let id, let post):
+                    try await api.report(person: person, post: post, reply: id, reason: reason)
+                }
                 isSent = true
             } catch {
                 model.problem = "The report couldn’t be sent. Check your connection and try again."

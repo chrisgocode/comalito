@@ -74,7 +74,7 @@ struct SearchView: View {
             }
         }
         if !friends.isEmpty {
-            SectionTitle("Friends").padding(.top, 20).padding(.bottom, 8)
+            SectionTitle("People you follow").padding(.top, 20).padding(.bottom, 8)
             ForEach(friends) { recipe in
                 NavigationLink(value: recipe) {
                     VStack(alignment: .leading, spacing: 3) {

@@ -1,5 +1,4 @@
 import ComalitoKit
-import PhotosUI
 import SwiftData
 import SwiftUI
 
@@ -15,9 +14,7 @@ struct MealEditor: View {
     @State private var original: Library.MealEntry
     @State private var photo: PhotoFiles.Prepared?
     @State private var photoImage: UIImage?
-    @State private var picked: PhotosPickerItem?
-    @State private var isChoosing = false
-    @State private var isTakingPhoto = false
+    @State private var source: PhotoSource?
     @State private var isAdjusting = false
     @State private var isReadingPhoto = false
     @State private var nextTime: NextTime?
@@ -53,9 +50,10 @@ struct MealEditor: View {
                         DatePicker("Date", selection: $entry.cookedAt, in: ...Date.now, displayedComponents: .date)
                             .labelsHidden()
                     }
+                    audienceSection
+                    if hasAudience { SectionTitle("Only for you").padding(.top, 28) }
                     FormRow(title: "Stars") { StarPicker(stars: $entry.stars) }
                     noteField
-                    if let others { showsAtHome(others) }
                     if let recipe, !recipe.isReadOnly, meal == nil { nextTimeSection(recipe) }
                 }
                 .foregroundStyle(Color.ink)
@@ -75,17 +73,9 @@ struct MealEditor: View {
             .protectsEdits(hasEdits)
         }
         .presentsMessages()
+        .onAppear(perform: chooseAudience)
         .task { if let id = entry.photoID { photoImage = await model.session.photo(id, .large).flatMap(UIImage.init) } }
-        .onChange(of: picked) { _, item in
-            guard let item else { return }
-            // Cleared so the same photo can be chosen again.
-            picked = nil
-            read { try await item.loadTransferable(type: Data.self) }
-        }
-        .photosPicker(isPresented: $isChoosing, selection: $picked, matching: .images)
-        .fullScreenCover(isPresented: $isTakingPhoto) {
-            CameraView { data in read { data } }.ignoresSafeArea()
-        }
+        .takesPhotos(from: $source, use: read)
         .sheet(isPresented: $isAdjusting) {
             if let photoImage { CropView(image: photoImage, crop: $entry.crop) }
         }
@@ -133,11 +123,7 @@ struct MealEditor: View {
     }
 
     @ViewBuilder private var photoChoices: some View {
-        if UIImagePickerController.isSourceTypeAvailable(.camera) {
-            Button("Take a photo", systemImage: "camera") { isTakingPhoto = true }
-        }
-        // A PhotosPicker inside a menu never opens.
-        Button("Choose a photo", systemImage: "photo") { isChoosing = true }
+        PhotoChoices(source: $source)
         if photoImage != nil {
             Button("Remove photo", systemImage: "trash", role: .destructive) {
                 photo = nil
@@ -205,22 +191,81 @@ struct MealEditor: View {
         .padding(.top, 12)
     }
 
-    // MARK: - At home
+    // MARK: - Who sees it
 
-    /// Who would see it: nobody unless the dish is in the cookbook and this person shows their plates.
-    private var others: String? {
-        let library = model.library
-        guard recipe?.isAtHome == true, let me = library.me.flatMap(library.person), me.showsPlates else { return nil }
-        return library.othersNames
+    /// Without an account nobody else can.
+    private var hasAudience: Bool { model.session.account != nil }
+
+    /// A new meal is for the people at home, or for nobody else.
+    private func chooseAudience() {
+        guard meal == nil, hasAudience, entry.audience == nil else { return }
+        entry.audience = model.library.household != nil && showsPlates ? .home : .onlyMe
+        original.audience = entry.audience
     }
 
-    private func showsAtHome(_ others: String) -> some View {
-        SwitchRow(
-            title: "Show in our cookbook",
-            detail: "\(others) can see the photo, the day and your name. Never your stars or note.",
-            isOn: Binding(get: { !entry.isHiddenAtHome }, set: { entry.isHiddenAtHome = !$0 })
-        )
-        .padding(.top, 8)
+    /// For a meal from before this could be chosen, what it amounts to now. It stays that way until something is chosen.
+    private var audience: MealAudience {
+        if let chosen = entry.audience { return chosen }
+        guard let meal, !meal.isHiddenAtHome, recipe?.isAtHome == true, showsPlates else { return .onlyMe }
+        return .home
+    }
+
+    private var showsPlates: Bool { model.library.me.flatMap(model.library.person)?.showsPlates ?? false }
+
+    @ViewBuilder private var audienceSection: some View {
+        if hasAudience {
+            SectionTitle("Who sees this plate").padding(.top, 28).padding(.bottom, 6)
+            VStack(spacing: 0) {
+                ChoiceRow(title: "Only me", isChosen: audience == .onlyMe) { entry.audience = .onlyMe }
+                if let home = model.library.household {
+                    ChoiceRow(
+                        title: "\(home.name)",
+                        detail: "\(model.library.othersNames ?? String(localized: "Whoever you invite"))",
+                        isChosen: audience == .home
+                    ) { entry.audience = .home }
+                }
+                ChoiceRow(
+                    title: "People who follow me",
+                    detail: model.library.household == nil
+                        ? "Anyone can follow you. Comal checks it first."
+                        : "And everyone at home. Anyone can follow you. Comal checks it first.",
+                    isChosen: audience == .followers,
+                    choose: showFollowers
+                )
+            }
+            // The boxes reach past the text, which lines up with the fields.
+            .padding(.horizontal, -14)
+            if audience != .onlyMe {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Say something about it").type(.supporting).foregroundStyle(Color.secondaryInk)
+                    TextField(
+                        "Say something about it",
+                        text: $entry.caption,
+                        prompt: .hint("We made enough for everyone"),
+                        axis: .vertical
+                    )
+                    .type(.body).tint(Color.live)
+                    .onChange(of: entry.caption) { _, new in
+                        // As much as the server keeps.
+                        if new.count > 300 { entry.caption = String(new.prefix(300)) }
+                        // An older meal is shown to somebody only once that was chosen.
+                        if entry.audience == nil { entry.audience = audience }
+                    }
+                    Rectangle().fill(Color.line).frame(height: 0.5).padding(.top, 8)
+                }
+                .padding(.top, 14)
+            }
+        }
+    }
+
+    /// They see a name with it, so there has to be one.
+    private func showFollowers() {
+        if model.session.account?.hasProfile == true { return entry.audience = .followers }
+        guard model.isSignedIn else {
+            // Signing in opens the library again, which would close this and lose what was entered.
+            return model.problem = "You’re signed out. Save this first, then sign in and edit it."
+        }
+        model.signedIn(for: .showMeal, needsProfile: true) { entry.audience = .followers }
     }
 
     // MARK: - Next time
@@ -430,44 +475,5 @@ private struct CropView: View {
         let marginX = radius * shorter / image.size.width
         let marginY = radius * shorter / image.size.height
         return PhotoCrop(x: min(max(x, marginX), 1 - marginX), y: min(max(y, marginY), 1 - marginY), radius: radius)
-    }
-}
-
-/// The system camera. SwiftUI has none of its own.
-private struct CameraView: UIViewControllerRepresentable {
-    var use: (Data) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let camera = UIImagePickerController()
-        camera.sourceType = .camera
-        camera.delegate = context.coordinator
-        return camera
-    }
-
-    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator { Coordinator(use: use, dismiss: dismiss) }
-
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        private let use: (Data) -> Void
-        private let dismiss: DismissAction
-
-        init(use: @escaping (Data) -> Void, dismiss: DismissAction) {
-            self.use = use
-            self.dismiss = dismiss
-        }
-
-        func imagePickerController(
-            _ picker: UIImagePickerController,
-            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
-        ) {
-            if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.95) {
-                use(data)
-            }
-            dismiss()
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { dismiss() }
     }
 }

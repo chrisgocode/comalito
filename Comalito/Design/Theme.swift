@@ -14,6 +14,8 @@ extension Color {
     )
     static let fill = Color(light: 0xE4E6E3, dark: 0x434542)
     static let line = Color(light: 0xD0D5CF, dark: 0x4A4D49)
+    /// The gap between two posts on the home page, so it is plain where one ends.
+    static let band = Color(light: 0xD6DDD8, dark: 0x1B1C1A)
 
     static let iron = Color(light: 0x17191B, dark: 0x0E0F0F)
     static let lip = Color(light: 0x4A5255, dark: 0x676C67)
@@ -112,6 +114,7 @@ struct TypeRole {
     static let cookAmount = expanded(24, .title)
     static let transcript = TypeRole(size: 25, style: .title2, lineHeight: 1.32)
     static let draftName = expanded(24, .title2)
+    static let postName = expanded(26, .title2, lineHeight: 1.19)
     static let dishName = expanded(20, .title3)
     static let section = TypeRole(size: 21, style: .title3, weight: .semibold)
     static let writing = TypeRole(size: 19, style: .body)
@@ -119,6 +122,8 @@ struct TypeRole {
     static let primaryButton = TypeRole(size: 18, style: .body, weight: .semibold)
     static let button = TypeRole(size: 17, style: .body, weight: .semibold)
     static let body = TypeRole(size: 17, style: .body)
+    /// What people say to each other. More air between lines than a recipe needs.
+    static let reading = TypeRole(size: 17, style: .body, lineHeight: 1.41)
     static let amount = expanded(16, .body)
     static let supporting = TypeRole(size: 15, style: .subheadline)
     static let plateLabel = expanded(13, .caption)

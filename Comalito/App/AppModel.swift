@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// What the whole app shares: the session, what is on top, and what to do after signing in.
 @Observable final class AppModel {
-    enum Section: Hashable { case recipes, meals, groceries, friends, search }
+    enum Section: Hashable { case home, recipes, meals, groceries, search }
     enum MealsPage: String { case week, cooked }
 
     /// The recording flow, new or continued.
@@ -25,7 +25,7 @@ import UniformTypeIdentifiers
     /// Asked for only when something needs an account. The heading says what, and `then` finishes it.
     struct SignIn: Identifiable {
         enum Reason {
-            case publish, follow(String), makeItMine, friends, sendWords, sendPictures
+            case publish, follow(String), makeItMine, friends, sendWords, sendPictures, showMeal, reply
             /// Sharing a week, a grocery list and a cookbook at home.
             case kitchen
             /// Let the server write recipes from now on. Also shown to people with an account.
@@ -69,8 +69,11 @@ import UniformTypeIdentifiers
     let work: RecipeWork
     let player = Player()
 
-    var section = Section.recipes
+    var section: Section
+    var homePath = NavigationPath()
     var recipePath = NavigationPath()
+    /// Nothing while signed out.
+    private(set) var feed: HomeFeed?
     var mealsPage = UserDefaults.standard.string(forKey: "mealsPage").flatMap(MealsPage.init) ?? .week {
         didSet { UserDefaults.standard.set(mealsPage.rawValue, forKey: "mealsPage") }
     }
@@ -117,6 +120,9 @@ import UniformTypeIdentifiers
     init(session: Session) {
         self.session = session
         work = RecipeWork(session: session)
+        // Somebody new starts where they can talk. There is nothing for them at home yet.
+        section = session.account == nil && session.library.isEmpty ? .recipes : .home
+        feed = session.account.map { HomeFeed(session: session, account: $0.userID) }
         session.sendsWords = sendsWords
         session.sendsPictures = sendsPictures
         session.onMemoStop = { [weak self] in self?.memoStopped($0) }
@@ -215,7 +221,9 @@ import UniformTypeIdentifiers
 
     /// Signing in or out opens another library. Nothing on screen may point into the old one.
     func libraryChanged() {
+        homePath = NavigationPath()
         recipePath = NavigationPath()
+        feed = session.account.map { HomeFeed(session: session, account: $0.userID) }
         cooking = nil
         linkedRecipe = nil
         talk = talk == nil ? nil : openMemo.map(Talk.memo)
