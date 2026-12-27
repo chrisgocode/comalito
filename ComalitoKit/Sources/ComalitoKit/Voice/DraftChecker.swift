@@ -61,7 +61,11 @@ struct DraftChecker {
         content.steps = written.steps.compactMap(step)
         content.notes = notes(written.notes, besides: content.steps)
         content.rim = .suggested(title: content.title, ingredients: content.ingredients)
-        let isNamed = !finished || content.title.isEmpty || isNameSaid(content.title, foods: content.ingredients)
+        if !finished, !isNameSaid(content.title, foods: content.ingredients, mustBeIntroduced: true) {
+            // Nobody should see a name that is about to change.
+            content.title = ""
+        }
+        let isNamed = content.title.isEmpty || !finished || isNameSaid(content.title, foods: content.ingredients)
         return RecipeDraft(content: content, flags: flags, nameCheck: isNamed ? nil : .suggested)
     }
 

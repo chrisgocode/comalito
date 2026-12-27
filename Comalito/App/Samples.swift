@@ -103,7 +103,10 @@
                         try await Task.sleep(for: .seconds(2))
                         for count in 0...(lines + whole.content.steps.count) {
                             var part = whole
-                            if count < lines + whole.content.steps.count { part.nameCheck = nil }
+                            if count < lines + whole.content.steps.count, part.nameCheck != nil {
+                                part.nameCheck = nil
+                                part.content.title = ""
+                            }
                             part.content.ingredients = Array(whole.content.ingredients.prefix(count))
                             part.content.steps = Array(whole.content.steps.prefix(max(0, count - lines)))
                             part.flags = whole.flags.filter { flag in

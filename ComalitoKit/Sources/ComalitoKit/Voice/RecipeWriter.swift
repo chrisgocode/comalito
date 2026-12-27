@@ -64,16 +64,16 @@ public enum RecipeWriter {
                         }
                     }
                     var draft = checker.check(whole)
-                    if !draft.isEmpty, draft.nameCheck != nil || draft.content.title.isEmpty,
-                        let name = try await nameSaid(
-                            in: split(resolved.text),
-                            foods: draft.content.ingredients,
-                            checker
-                        )
-                    {
-                        whole.title = name
+                    if !draft.isEmpty, draft.nameCheck != nil || draft.content.title.isEmpty {
+                        let foods = draft.content.ingredients
+                        let said = try await nameSaid(in: split(resolved.text), foods: foods, checker)
+                        if let said {
+                            whole.title = said
+                        } else {
+                            whole.title = try await suggestName(for: foods, language: transcript.language)
+                        }
                         draft = checker.check(whole)
-                        draft.nameCheck = nil
+                        draft.nameCheck = said != nil || whole.title.isEmpty ? nil : .suggested
                     }
                     continuation.yield(ids.apply(to: draft))
                     continuation.finish()
@@ -235,6 +235,28 @@ public enum RecipeWriter {
             try Task.checkCancellation()
         }
         return nil
+    }
+
+    /// Made from the checked ingredients only. What the model picks from the words can be anything in them.
+    private static func suggestName(for foods: [Ingredient], language: String) async throws -> String {
+        let foods = foods.map(\.name)
+        guard let first = foods.first else { return "" }
+        do {
+            let session = LanguageModelSession(
+                model: model,
+                instructions: """
+                    The user lists the ingredients of a home-cooked dish, the main ones first. Answer with a short, \
+                    plain name for the dish in \(name(of: language)), two to five words, using its main foods.
+                    """
+            )
+            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 40)
+            let answer = try await session.respond(to: foods.prefix(12).joined(separator: "\n"), options: options)
+            if let name = DishName.answer(answer.content), DishName.fits(name, foods: foods) { return name }
+        } catch {
+            log.notice("Couldn't suggest a name: \(String(reflecting: error), privacy: .public)")
+        }
+        try Task.checkCancellation()
+        return DishName.tidied(first.split(separator: ",").first.map(String.init) ?? first)
     }
 
     private static func name(of language: String) -> String { language.hasPrefix("es") ? "Spanish" : "English" }

@@ -2,9 +2,10 @@ import Foundation
 
 /// Where a dish's name comes from: what was said, then what someone called the recording, then a suggestion.
 enum DishName {
-    /// Whether the speaker gives the dish this name. A title that only repeats foods needs words such as
-    /// "this is" or "recipe for" before it, because foods are mentioned for other reasons too.
-    /// With `mustBeIntroduced` every name needs such words, since it could also be a side dish or a texture.
+    /// Whether the speaker gives the dish this name. It isn't enough that the words were said: a model also picks up
+    /// foods, side dishes and misheard words. So the name has to open the recording, or follow words such as
+    /// "this is" or "recipe for".
+    /// With `mustBeIntroduced` only such words count.
     static func isSaid(
         _ title: String,
         in keys: [String],
@@ -15,26 +16,38 @@ enum DishName {
         let significant = Words.significant(in: title)
         guard !significant.isEmpty else { return false }
         let stems = keys.map { Words.stem($0) }
-        let mentions = stems.indices.filter { stems[$0...].starts(with: name) }
-        guard !mentions.isEmpty else { return false }
         let foods = foods.flatMap { Words.stems(in: $0) }
         let isOnlyFoods = significant.allSatisfy { word in foods.contains { Words.related($0, word) } }
-        if !mustBeIntroduced, !isOnlyFoods { return true }
-        let cues = introductions + (!mustBeIntroduced && name.count > 1 ? making : [])
-        return mentions.contains { index in
+        let isLoose = !mustBeIntroduced && (!isOnlyFoods || name.count > 1)
+        let cues = introductions + (isLoose ? making : [])
+        return stems.indices.contains { index in
+            guard stems[index...].starts(with: name) else { return false }
+            // "Okay, so, my mom's birria. You take…"
+            if !mustBeIntroduced, !isOnlyFoods, keys[..<index].allSatisfy(openers.contains) { return true }
             let before = " " + keys[max(0, index - 6)..<index].joined(separator: " ") + " "
             return cues.contains { before.contains(" \($0) ") }
         }
     }
 
+    // "Llama" alone is also a flame.
     private static let introductions = [
         "recipe", "called", "call it", "call this", "this is", "these are", "here is", "here's", "here’s", "that is",
-        "that's", "that’s", "receta", "llama", "llaman", "llamo", "llamamos", "nombre", "esta es", "este es",
-        "estas son", "estos son", "asi es", "asi queda", "asi quedan", "asi quedo",
+        "that's", "that’s", "receta", "se llama", "se llaman", "le llama", "le llaman", "le llamo", "le llamamos",
+        "nombre", "esta es", "este es", "estas son", "estos son", "asi es", "asi queda", "asi quedan", "asi quedo",
     ]
     private static let making = [
         "make", "making", "hacer", "haciendo", "hago", "hacemos", "preparar", "preparando", "preparo",
     ]
+    private static let openers: Set<String> = [
+        "ok", "okay", "so", "um", "uh", "well", "hi", "hello", "today", "the", "my", "mom's", "mom’s", "bueno", "pues",
+        "este", "hola", "hoy", "mira", "el", "la", "los", "las", "mi", "",
+    ]
+
+    /// Whether a suggestion really describes this recipe.
+    static func fits(_ name: String, foods: [String]) -> Bool {
+        let foods = foods.flatMap { Words.significant(in: $0) }
+        return Words.significant(in: name).contains { word in foods.contains { Words.related($0, word) } }
+    }
 
     /// "Receta de pollo con verduras" becomes "Pollo con verduras". "Receta de la abuela" stays.
     static func tidied(_ title: String) -> String {
@@ -95,10 +108,7 @@ extension RecipeDraft {
         recordingName = name
         guard content.title.isEmpty || nameCheck != nil else { return }
         let suggestion = content.title
-        let known = Words.significant(in: ([suggestion] + content.ingredients.map(\.name)).joined(separator: " "))
-        let isAboutTheDish = Words.significant(in: name).contains { word in
-            known.contains { Words.related($0, word) }
-        }
+        let isAboutTheDish = DishName.fits(name, foods: [suggestion] + content.ingredients.map(\.name))
         content.title = name
         content.rim = .suggested(title: name, ingredients: content.ingredients)
         // "Pollo de mamá" goes with a chicken recipe. "Casa de mamá" may be where it was recorded.

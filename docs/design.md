@@ -108,6 +108,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 **Writing the recipe.** About 15 seconds for each minute of talking, longer the first time, when English and Spanish have to download. Nobody has to wait here, and the screen says so.
 - It is never blank: what is happening, then the words as they are heard, then the recipe's lines in order.
 - On the iron: how far it is ("Listening, 0:48 of 1:54") and "Do something else".
+- The name appears only once it is certain, which can be at the very end.
 - A correction opens at 72 with its quote and play button, and stays open until writing ends. Then it becomes the draft.
 - The first time, the system asks to allow notifications here, where the reason is on screen. If the answer is no, the text stops promising one.
 

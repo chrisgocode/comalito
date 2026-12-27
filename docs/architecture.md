@@ -44,9 +44,10 @@ The memo is a saved job, `recorded → transcribed → drafted → reviewed`, so
    - A part that is refused or doesn't finish is halved, down to one sentence. That sentence is reworded neutrally as plain text and tried again, or else kept as a step exactly as it was said.
 5. Check it against the transcript. Remove anything that was never said. Flag amounts that came from a self-correction.
 6. Settle the dish's name (`DishName`), in this order:
-   - What was said. A title counts only if its words appear together in the transcript. If the first title doesn't, the model is asked once per part what the speaker calls the dish, and that answer needs words such as "this is" or "así queda" before it. Otherwise a side dish becomes the name.
+   - What was said. A title counts only if it opens the recording or follows words such as "this is" or "así queda". Being in the transcript isn't enough: the model also picks up side dishes and misheard words. If the first title doesn't count, the model is asked once per part what the speaker calls the dish, and the same rule applies to its answer.
    - What an imported recording was called, unless a phone made it up: "New Recording 12", a date, an address. It waits in the memo's draft until the recipe is written. If it shares no word with the recipe, it is marked to check.
-   - The model's suggestion, always marked to check.
+   - A suggestion that the model makes from the checked ingredients only, never from the transcript. Always marked to check.
+   - While the recipe is being written, a name is shown only if it is certain.
    - A misheard name still counts as said, because it is only compared with the transcript.
 7. The user reviews the draft. A flagged line can play the moment in the recording it came from.
 

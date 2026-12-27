@@ -192,7 +192,11 @@ import Testing
         ("So this is my mom's arroz con pollo. Take the chicken", "Arroz con pollo", ["arroz", "pollo"], true),
         ("Esta es la receta del pollo. Agarras seis piezas de pollo", "Pollo", ["pollo"], true),
         ("Vamos a hacer calabacitas con queso", "Calabacitas con queso", ["calabacitas", "queso"], true),
-        ("Brown the beef. Serve the Sunday gravy over rice", "Sunday gravy", ["beef", "rice"], true),
+        ("Okay, so, birria. You take three pounds of beef", "Birria", ["beef"], true),
+        ("Hoy vamos a hacer pozole", "Pozole", ["maíz"], true),
+        ("Una cuchara que uso para servir panocha que está ahí", "Panocha", ["pollo"], false),
+        ("Agarras seis piezas de pollo", "Piezas de pollo", ["pollo"], false),
+        ("Le bajas a la llama y pones la olla tapada", "Olla tapada", ["pollo"], false),
         ("Cook the chicken with rice and salt", "Chicken with rice", ["chicken", "rice"], false),
         ("Agarras seis piezas de pollo con ajo", "Receta de pollo", ["pollo", "ajo"], false),
         ("Agarras seis piezas de pollo y dos zanahorias", "Pollo con verduras", ["pollo", "zanahorias"], false),
@@ -201,6 +205,18 @@ import Testing
         let written = WrittenRecipe(title: title, ingredients: foods.map { .init(name: $0) })
         let draft = RecipeWriter.check(written, against: Transcript(text: said, language: "es"))
         #expect(draft.nameCheck == (isSaid ? nil : .suggested))
+    }
+
+    @Test func `shows no name while writing until it is sure`() {
+        func title(_ title: String, _ said: String) -> String {
+            let transcript = Transcript(text: said, language: "es")
+            let checker = DraftChecker(transcript: transcript, resolved: SelfCorrections.resolve(transcript))
+            let written = WrittenRecipe(title: title, ingredients: [.init(name: "pollo")])
+            return checker.check(written, finished: false).content.title
+        }
+        #expect(title("Panocha", "Una cuchara para servir panocha. Agarras el pollo") == "")
+        #expect(title("Pollo con verduras", "Agarras el pollo") == "")
+        #expect(title("Tinga de pollo", "Esta es la tinga de pollo de mi mamá") == "Tinga de pollo")
     }
 
     @Test func `a name found by asking has to be introduced`() {
