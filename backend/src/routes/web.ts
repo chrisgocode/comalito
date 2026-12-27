@@ -143,7 +143,7 @@ const contact = (c: Context<AppEnv>) =>
 webRoutes.get('/support', pageHeaders, (c) =>
   c.html(
     page(
-      'Comalito support',
+      'Comal support',
       html`<h1>Support</h1>
         <p>Something wrong, or a recipe that shouldn’t be public? You can report a recipe or a person from the ⋯ menu in the app.</p>
         ${contact(c)}
@@ -156,11 +156,11 @@ webRoutes.get('/support', pageHeaders, (c) =>
 webRoutes.get('/privacy', pageHeaders, (c) =>
   c.html(
     page(
-      'Comalito privacy',
+      'Comal privacy',
       html`<h1>Privacy</h1>
-        <p>You can use Comalito without an account. Then your recipes, meals, photos and recordings stay on your iPhone and in its backup.</p>
+        <p>You can use Comal without an account. Then your recipes, meals, photos and recordings stay on your iPhone and in its backup.</p>
         <h2>Recordings</h2>
-        <p>Your recordings never leave your iPhone. They are turned into text and into a recipe on the phone. If your iPhone can’t do the second part, Comalito asks first, then sends only the words. They are used to write the recipe and are not stored.</p>
+        <p>Your recordings never leave your iPhone. They are turned into text and into a recipe on the phone. If your iPhone can’t do the second part, Comal asks first, then sends only the words. They are used to write the recipe and are not stored.</p>
         <h2>If you sign in</h2>
         <p>We store an ID from Apple, the name and handle you choose, your recipes and their earlier versions, your meals and photos, and who you follow or block. Only you can see your meals. This is so your recipes can be on all your devices.</p>
         <h2>What you publish</h2>
