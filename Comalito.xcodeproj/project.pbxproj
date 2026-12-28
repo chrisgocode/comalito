@@ -1,0 +1,216 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		C0A10000000000000000000A /* ComalitoKit in Frameworks */ = {isa = PBXBuildFile; productRef = C0A100000000000000000009 /* ComalitoKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		C0A100000000000000000002 /* Comalito.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Comalito.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0A100000000000000000011 /* Project.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Project.xcconfig; sourceTree = "<group>"; };
+		C0A100000000000000000012 /* Comalito.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Comalito.xcconfig; sourceTree = "<group>"; };
+		C0A100000000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C0A100000000000000000014 /* Comalito.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Comalito.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		C0A100000000000000000003 /* Comalito */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Comalito;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C0A100000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0A10000000000000000000A /* ComalitoKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C0A100000000000000000000 = {
+			isa = PBXGroup;
+			children = (
+				C0A100000000000000000010 /* Config */,
+				C0A100000000000000000003 /* Comalito */,
+				C0A100000000000000000015 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C0A100000000000000000010 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				C0A100000000000000000011 /* Project.xcconfig */,
+				C0A100000000000000000012 /* Comalito.xcconfig */,
+				C0A100000000000000000013 /* Info.plist */,
+				C0A100000000000000000014 /* Comalito.entitlements */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		C0A100000000000000000015 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C0A100000000000000000002 /* Comalito.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C0A100000000000000000001 /* Comalito */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0A100000000000000000020 /* Build configuration list for PBXNativeTarget "Comalito" */;
+			buildPhases = (
+				C0A100000000000000000004 /* Sources */,
+				C0A100000000000000000005 /* Frameworks */,
+				C0A100000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C0A100000000000000000003 /* Comalito */,
+			);
+			name = Comalito;
+			packageProductDependencies = (
+				C0A100000000000000000009 /* ComalitoKit */,
+			);
+			productName = Comalito;
+			productReference = C0A100000000000000000002 /* Comalito.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C0A100000000000000000007 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = C0A100000000000000000021 /* Build configuration list for PBXProject "Comalito" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				es,
+				Base,
+			);
+			mainGroup = C0A100000000000000000000;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				C0A100000000000000000008 /* XCLocalSwiftPackageReference "ComalitoKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = C0A100000000000000000015 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C0A100000000000000000001 /* Comalito */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C0A100000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C0A100000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		C0A100000000000000000030 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C0A100000000000000000011 /* Project.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		C0A100000000000000000031 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C0A100000000000000000011 /* Project.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		C0A100000000000000000032 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C0A100000000000000000012 /* Comalito.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		C0A100000000000000000033 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C0A100000000000000000012 /* Comalito.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C0A100000000000000000020 /* Build configuration list for PBXNativeTarget "Comalito" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0A100000000000000000032 /* Debug */,
+				C0A100000000000000000033 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C0A100000000000000000021 /* Build configuration list for PBXProject "Comalito" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0A100000000000000000030 /* Debug */,
+				C0A100000000000000000031 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		C0A100000000000000000008 /* XCLocalSwiftPackageReference "ComalitoKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ComalitoKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C0A100000000000000000009 /* ComalitoKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0A100000000000000000008 /* XCLocalSwiftPackageReference "ComalitoKit" */;
+			productName = ComalitoKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = C0A100000000000000000007 /* Project object */;
+}

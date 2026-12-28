@@ -1,0 +1,18 @@
+version: 2
+
+# Version updates wait a week so new releases can be vetted. Security updates are not delayed.
+updates:
+  - package-ecosystem: bun
+    directory: /backend
+    commit-message: { prefix: deps }
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      minor-and-patch: { update-types: [minor, patch] }
+  - package-ecosystem: github-actions
+    directory: /
+    commit-message: { prefix: deps }
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }
