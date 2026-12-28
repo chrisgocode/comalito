@@ -1,0 +1,120 @@
+name: CI
+
+# One workflow, so one check named `gate` can be required on main. A workflow that a path filter skips never
+# reports, and a required check that never reports blocks the pull request.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# A new push replaces the run of the same pull request. Every commit on main keeps its own run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  # Each output is named after the job it decides about. The gate relies on that.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      app: ${{ steps.detect.outputs.app }}
+      backend: ${{ steps.detect.outputs.backend }}
+      automation: ${{ steps.detect.outputs.automation }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # A pull request is checked out merged into its target, so the merge's first parent is what it changes.
+      - id: detect
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('{0}^1', github.sha) || github.event.before }}
+        run: |
+          .github/scripts/changes.sh "$BASE" "$GITHUB_SHA" >>"$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  app:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    # Free while this repository is public. macOS minutes are billed on a private one.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint
+        run: make lint-app
+      - name: Test the package
+        run: swift test --package-path ComalitoKit
+      - name: Build the app
+        run: xcodebuild build -project Comalito.xcodeproj -scheme Comalito -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run build
+
+  # Checks the workflow itself for script injection, broad permissions and unpinned actions, and the scripts.
+  automation:
+    needs: changes
+    if: needs.changes.outputs.automation == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Results go to the log, not to code scanning.
+      - uses: zizmorcore/zizmor-action@53290badfa369cb0bf7ad16342cb62c2fa47ac7b # v0.8.0
+        with:
+          advanced-security: false
+      - name: Lint the scripts
+        run: shellcheck .githooks/pre-commit .github/scripts/*.sh ci_scripts/*.sh scripts/*.sh
+      - name: Test change detection and the gate
+        run: .github/scripts/test.sh
+
+  # The only check to require. A new job must be added to `needs` here and to the outputs of `changes`.
+  # always(): without it a failed job would skip the gate, and GitHub counts a skipped check as passed.
+  gate:
+    name: gate
+    if: always()
+    needs: [changes, app, backend, automation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: .github/scripts/gate.sh
