@@ -15,19 +15,27 @@ struct RecipesView: View {
         }
     }
 
+    enum Shelf: String { case all, ours, mine }
+
     @Environment(AppModel.self) private var model
+    @AppStorage("recipeShelf") private var chosenShelf = Shelf.all
     @AppStorage("recipeOrder") private var order = Order.opened
     @Query(filter: #Predicate<RecipeRecord> { $0.deletedAt == nil }, sort: \RecipeRecord.openedAt, order: .reverse)
     private var recipes: [RecipeRecord]
     @Query(filter: #Predicate<MealRecord> { $0.deletedAt == nil }, sort: \MealRecord.cookedAt, order: .reverse)
     private var meals: [MealRecord]
+    @Query private var plates: [PlateRecord]
+    @Query private var households: [HouseholdRecord]
     @Query(sort: \MemoRecord.createdAt, order: .reverse) private var memos: [MemoRecord]
     @Namespace private var comals
     @State private var isTyping = false
 
     var body: some View {
         @Bindable var model = model
-        let cooked = Dictionary(grouping: meals.filter { $0.recipeID != nil }, by: { $0.recipeID })
+        let cooked = Dictionary(
+            grouping: Served.all(meals, plates).filter { $0.recipeID != nil },
+            by: { $0.recipeID }
+        )
         NavigationStack(path: $model.recipePath) {
             Group {
                 if recipes.isEmpty, openMemos.isEmpty {
@@ -42,7 +50,9 @@ struct RecipesView: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar { toolbar }
             .navigationDestination(for: RecipeRecord.self) { recipe in
-                RecipeView(recipe: recipe).navigationTransition(.zoom(sourceID: recipe.id, in: comals))
+                // A copy can take the place of the recipe it was made from.
+                RecipeView(recipe: recipe).id(recipe.id)
+                    .navigationTransition(.zoom(sourceID: recipe.id, in: comals))
             }
             .navigationDestination(for: MealRecord.self) { MealView(meal: $0) }
             .navigationDestination(for: Destination.self) { $0.screen }
@@ -52,20 +62,39 @@ struct RecipesView: View {
 
     private var openMemos: [MemoRecord] { memos.filter { $0.stage != .reviewed } }
 
-    private func sorted(_ cooked: [UUID?: [MealRecord]]) -> [RecipeRecord] {
-        switch order {
+    private var shelf: Shelf { households.isEmpty ? .all : chosenShelf }
+
+    private func sorted(_ cooked: [UUID?: [Served]]) -> [RecipeRecord] {
+        let recipes =
+            switch shelf {
+            case .all: recipes
+            case .ours: recipes.filter(\.isAtHome)
+            case .mine: recipes.filter { $0.isMine && !$0.isAtHome }
+            }
+        return switch order {
         case .opened: recipes
         case .cooked: recipes.sorted { (cooked[$0.id]?.count ?? 0) > (cooked[$1.id]?.count ?? 0) }
         case .name: recipes.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         }
     }
 
-    private func list(_ cooked: [UUID?: [MealRecord]]) -> some View {
-        ScrollView {
+    private func list(_ cooked: [UUID?: [Served]]) -> some View {
+        let shown = sorted(cooked)
+        return ScrollView {
             LazyVStack(spacing: 0) {
                 if (model.session.sync?.state) == .signedOut { SignedOutNotice().padding(.bottom, 12) }
-                ForEach(openMemos) { MemoRow(memo: $0) }
-                ForEach(sorted(cooked)) { recipe in
+                if !households.isEmpty {
+                    Picker("Show", selection: $chosenShelf) {
+                        Text("All").tag(Shelf.all)
+                        Text("Our cookbook").tag(Shelf.ours)
+                        Text("Only mine").tag(Shelf.mine)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.bottom, 10)
+                }
+                if shelf != .ours { ForEach(openMemos) { MemoRow(memo: $0) } }
+                if shown.isEmpty, shelf != .all { emptyShelf }
+                ForEach(shown) { recipe in
                     NavigationLink(value: recipe) {
                         RecipeRow(recipe: recipe, meals: cooked[recipe.id] ?? [], transition: comals)
                     }
@@ -78,6 +107,21 @@ struct RecipesView: View {
         .scrollClipDisabled()
     }
 
+    private var emptyShelf: some View {
+        Message(
+            title: shelf == .ours ? "Nothing in it yet" : "Nothing only yours",
+            text: shelf == .ours
+                ? "Put in the recipes everyone at home can cook and change."
+                : "Every recipe of yours is in our cookbook. Take one out under Who can see this."
+        ) {
+            if shelf == .ours, recipes.contains(where: \.isMine) {
+                Button("Choose recipes") { model.kitchen = .choose(then: .done) }.buttonStyle(.secondaryFill)
+                    .padding(.top, 8)
+            }
+        }
+        .padding(.top, 12)
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if recipes.count > 1 {
@@ -88,7 +132,9 @@ struct RecipesView: View {
                 }
             }
             Menu("Add", systemImage: "plus") {
-                Button("Import memo", systemImage: "waveform") { model.isImporting = true }
+                Button("From a link", systemImage: "link") { model.adding = .link }
+                Button("From photos or video", systemImage: "photo") { model.adding = .photos }
+                Button("Import memo", systemImage: "waveform") { model.adding = .memo }
                 Button("Type", systemImage: "keyboard") { isTyping = true }
             }
             NavigationLink(value: Destination.profile) { Label("You", systemImage: "person") }
@@ -98,28 +144,34 @@ struct RecipesView: View {
 
 /// Screens reached from more than one place.
 enum Destination: Hashable {
-    case profile, settings, deletedRecipes
+    case profile, settings, deletedRecipes, household
     case person(UUID)
     case mealsOf(UUID)
+    /// What somebody else at home cooked.
+    case plate(UUID)
 
     @ViewBuilder var screen: some View {
         switch self {
         case .profile: OwnProfileView()
         case .settings: SettingsView()
         case .deletedRecipes: DeletedRecipesView()
+        case .household: HouseholdView()
         case .person(let id): ProfileView(personID: id)
         case .mealsOf(let id): RecipeMealsView(recipeID: id)
+        case .plate(let id): PlateView(id: id)
         }
     }
 }
 
 struct RecipeRow: View {
     var recipe: RecipeRecord
-    var meals: [MealRecord]
+    /// Everyone's, newest first.
+    var meals: [Served]
     var transition: Namespace.ID?
     /// Replaces "from Mamá, cooked 7 times", to show what a search matched.
     var detail: String?
 
+    @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -157,10 +209,35 @@ struct RecipeRow: View {
     }
 
     private var summary: String {
+        if let news { return news }
         let cooked =
             meals.isEmpty ? String(localized: "not cooked yet") : String(localized: "cooked \(meals.count.times)")
-        let text = recipe.from.map { String(localized: "from \($0), \(cooked)") } ?? cooked
-        return recipe.from == nil ? text.prefix(1).localizedUppercase + text.dropFirst() : text
+        let from = recipe.from ?? model.library.name(of: recipe.ownerID)
+        let text = from.map { String(localized: "from \($0), \(cooked)") } ?? cooked
+        return from == nil ? text.prefix(1).localizedUppercase + text.dropFirst() : text
+    }
+}
+
+extension RecipeRow {
+    /// What somebody at home did with it since it was last opened.
+    private var news: String? {
+        if recipe.leftHomeAt != nil {
+            return String(localized: "\(model.library.called(recipe.ownerID)) took it out of our cookbook")
+        }
+        if recipe.isNewAtHome { return String(localized: "New from \(model.library.called(recipe.ownerID))") }
+        guard let news = model.library.news(of: recipe) else { return nil }
+        return String(localized: "\(news.name) changed it \(news.date.asWhen)")
+    }
+}
+
+extension Date {
+    /// "today", "yesterday", "on Friday" or "on 3 May".
+    fileprivate var asWhen: String {
+        let (today, day) = (Day(), Day(self))
+        if day >= today { return String(localized: "today") }
+        if day == today.adding(-1) { return String(localized: "yesterday") }
+        let name = day > today.adding(-7) ? formatted(.dateTime.weekday(.wide)) : dayAndMonth
+        return String(localized: "on \(name)")
     }
 }
 
@@ -177,7 +254,7 @@ private struct MemoRow: View {
         } label: {
             HStack(spacing: 14) {
                 Group {
-                    if work != nil { SmallBurner() } else { Image(systemName: "waveform").font(.title3) }
+                    if work != nil { SmallBurner() } else { Image(systemName: memo.icon).font(.title3) }
                 }
                 .frame(minWidth: 40)
                 VStack(alignment: .leading, spacing: 2) {
@@ -202,7 +279,7 @@ private struct MemoRow: View {
         // An imported recording has a name before its recipe does.
         let title = work?.draft?.content.title.nonEmptyTitle ?? memo.draft?.content.title.nonEmptyTitle
         if let title { return title }
-        return String(localized: "Recording, \(memo.duration.clock)")
+        return memo.placeholder
     }
 
     private var detail: LocalizedStringKey {
@@ -211,7 +288,9 @@ private struct MemoRow: View {
         case (_, .cannotWrite), (_, .writingFailed): "Needs you to continue"
         case (_, .appleIntelligenceOff): "Needs Apple Intelligence"
         case (_, .waitingForWriter): "Waiting for Apple Intelligence"
-        case (_, .nothingHeard): "No recipe in that recording"
+        case (_, .nothingHeard): memo.nothingFound
+        case (_, .needsPictures): "The video doesn’t say how"
+        case (_, .cannotOpen): "The page didn’t open"
         case (_, .waitingForSpeechModel): "Waiting for the language download"
         default: "Not finished yet"
         }
@@ -267,24 +346,39 @@ private struct FirstRunView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 14)
-                HStack(spacing: 10) {
-                    Button("Import memo", systemImage: "waveform") { model.isImporting = true }
-                    Button("Type", systemImage: "keyboard", action: type)
+                Text("Or bring one in").type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 14)
+                ViewThatFits(in: .horizontal) {
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            link; photos
+                        }
+                        HStack(spacing: 8) {
+                            memo; typing
+                        }
+                    }
+                    VStack(spacing: 8) {
+                        link; photos; memo; typing
+                    }
                 }
                 .buttonStyle(.secondaryFill)
-                .padding(.top, 14)
+                .padding(.top, 8)
             }
             .padding(.horizontal, Space.margin)
             .padding(.top, 12)
         }
         .scrollBounceBehavior(.basedOnSize)
     }
+
+    private var link: some View { Button("Link", systemImage: "link") { model.adding = .link } }
+    private var photos: some View { Button("Photos", systemImage: "photo") { model.adding = .photos } }
+    private var memo: some View { Button("Import memo", systemImage: "waveform") { model.adding = .memo } }
+    private var typing: some View { Button("Type", systemImage: "keyboard", action: type) }
 }
 
 struct DeletedRecipesView: View {
     @Environment(AppModel.self) private var model
-    @Query(filter: #Predicate<RecipeRecord> { $0.deletedAt != nil }, sort: \RecipeRecord.title) private var recipes:
-        [RecipeRecord]
+    @Query(filter: #Predicate<RecipeRecord> { $0.deletedAt != nil && $0.ownerID == nil }, sort: \RecipeRecord.title)
+    private var recipes: [RecipeRecord]
 
     var body: some View {
         ScrollView {

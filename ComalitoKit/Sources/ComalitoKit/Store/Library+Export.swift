@@ -29,8 +29,24 @@ extension Library {
             var photo: String?
         }
 
+        struct Planned: Encodable {
+            var day: Day
+            var dish: String
+            var recipeID: UUID?
+            var servings: Int?
+        }
+
+        struct ToBuy: Encodable {
+            var name: String
+            var amount: String
+            var isBought: Bool
+            var recipe: String?
+        }
+
         var recipes: [Recipe]
         var meals: [Meal]
+        var planned: [Planned]
+        var groceries: [ToBuy]
     }
 
     /// Writes everything on this phone to one `.zip`: a readable file, the photos and the recordings.
@@ -64,6 +80,12 @@ extension Library {
                     note: meal.note,
                     photo: meal.photoID.map { "photos/" + photoURL($0, .large).lastPathComponent }
                 )
+            },
+            planned: fetch(FetchDescriptor<PlanRecord>(predicate: #Predicate { $0.deletedAt == nil })).map {
+                Export.Planned(day: $0.day, dish: $0.title, recipeID: $0.recipeID, servings: $0.servings)
+            },
+            groceries: fetch(FetchDescriptor<GroceryRecord>(predicate: #Predicate { $0.deletedAt == nil })).map {
+                Export.ToBuy(name: $0.name, amount: $0.amount, isBought: $0.isChecked, recipe: $0.recipeTitle)
             }
         )
         let encoder = JSONEncoder()

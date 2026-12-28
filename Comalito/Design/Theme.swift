@@ -23,6 +23,9 @@ extension Color {
     static let action = Color(light: 0x17191B, dark: 0xF2F4F0)
     static let onAction = Color(light: 0xFFFFFF, dark: 0x17191B)
 
+    /// A switch that is on. Its knob is always white, so this stays darker than `action` in the dark.
+    static let switchOn = Color(light: 0x17191B, dark: 0x7F8680)
+
     /// Changed, and only that.
     static let masa = Color(light: 0xF0C853, dark: 0xF0C853)
     static let onMasa = Color(light: 0x191500, dark: 0x191500)
@@ -172,6 +175,18 @@ extension String {
 extension Text {
     /// A dish's name, broken well across lines and still read and found as it was written.
     init(dish name: String) { self = Text(name.keepingSmallWords).accessibilityLabel(name) }
+
+    /// Someone's own words, in which web addresses can be opened.
+    init(linked words: String) {
+        var text = AttributedString(words)
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        for match in detector?.matches(in: words, range: NSRange(words.startIndex..., in: words)) ?? [] {
+            guard let range = Range(match.range, in: text) else { continue }
+            text[range].link = match.url
+            text[range].underlineStyle = .single
+        }
+        self.init(text)
+    }
 
     /// A field's example text. The system's own is too faint to read in a kitchen.
     static func hint(_ text: LocalizedStringKey) -> Text { Text(text).foregroundStyle(Color.secondaryInk) }

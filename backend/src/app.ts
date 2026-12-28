@@ -5,6 +5,7 @@ import { ApiError, unauthorized } from './lib/errors'
 import { readAccessToken } from './lib/tokens'
 import { authRoutes, meRoutes } from './routes/account'
 import { draftRoutes } from './routes/draft'
+import { householdRoutes, invitationRoutes } from './routes/household'
 import { peopleRoutes } from './routes/people'
 import { photoRoutes } from './routes/photos'
 import { publicRoutes, publishRoutes } from './routes/publishing'
@@ -57,6 +58,7 @@ app.route('/', webRoutes)
 app.route('/v1/auth', authRoutes)
 app.use('/v1/public/*', maybeSignedIn)
 app.route('/v1/public', publicRoutes)
+app.route('/v1/public/invitations', invitationRoutes)
 
 const members = new Hono<AppEnv>()
 members.use('*', signedIn)
@@ -65,6 +67,7 @@ members.route('/sync', syncRoutes)
 members.route('/photos', photoRoutes)
 members.route('/recipes', publishRoutes)
 members.route('/draft', draftRoutes)
+members.route('/household', householdRoutes)
 members.route('/', peopleRoutes)
 app.route('/v1', members)
 

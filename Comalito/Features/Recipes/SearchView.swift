@@ -8,6 +8,7 @@ struct SearchView: View {
         [RecipeRecord]
     @Query(filter: #Predicate<MealRecord> { $0.deletedAt == nil }, sort: \MealRecord.cookedAt, order: .reverse)
     private var meals: [MealRecord]
+    @Query private var plates: [PlateRecord]
     @State private var text = ""
     @State private var friends: [PublicRecipe] = []
 
@@ -51,7 +52,7 @@ struct SearchView: View {
     }
 
     @ViewBuilder private var results: some View {
-        let cooked = Dictionary(grouping: meals, by: { $0.recipeID })
+        let cooked = Dictionary(grouping: Served.all(meals, plates), by: { $0.recipeID })
         let found = recipes.compactMap(match)
         let foundMeals = meals.filter { $0.note.contains(search: text) || $0.title.contains(search: text) }.prefix(20)
         if found.isEmpty, foundMeals.isEmpty, friends.isEmpty {
@@ -69,7 +70,7 @@ struct SearchView: View {
         if !foundMeals.isEmpty {
             SectionTitle("Meals").padding(.top, 20).padding(.bottom, 8)
             ForEach(foundMeals) { meal in
-                NavigationLink(value: meal) { MealRow(meal: meal) }.buttonStyle(.plain)
+                NavigationLink(value: meal) { MealRow(dish: .mine(meal)) }.buttonStyle(.plain)
             }
         }
         if !friends.isEmpty {

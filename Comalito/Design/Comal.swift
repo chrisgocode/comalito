@@ -15,7 +15,7 @@ struct Iron: View {
 
 /// A recipe in a list: its comal with the latest plate, or its first letter if it was never cooked.
 struct Comal: View {
-    var meal: MealRecord?
+    var meal: Served?
     var title: String
     var diameter: CGFloat = 108
     /// How much is off the right edge, so the letter sits in the middle of what shows.
@@ -40,7 +40,7 @@ struct Comal: View {
 /// Every time a recipe was cooked, stacked where they always were.
 struct ComalPile: View {
     /// Newest first.
-    var meals: [MealRecord]
+    var meals: [Served]
     var recipeID: UUID
     var diameter: CGFloat = 240
 
@@ -62,7 +62,7 @@ struct ComalPile: View {
         .accessibilityHidden(true)
     }
 
-    private func label(_ meal: MealRecord, isNewest: Bool) -> String? {
+    private func label(_ meal: Served, isNewest: Bool) -> String? {
         guard isNewest, meal.photoID == nil else { return nil }
         return meal.cookedAt.formatted(.dateTime.day().month(.abbreviated))
     }

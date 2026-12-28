@@ -65,7 +65,24 @@ struct SettingsView: View {
                     )
                 }
                 Text(
-                    "The server follows long stories better. It gets only the words, never the recording, and doesn’t keep them. Without a connection your iPhone writes the recipe."
+                    "The server follows long stories better. It gets only the words of a recording, photo, video or page, and doesn’t keep them. Without a connection your iPhone writes the recipe."
+                )
+                .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 8)
+                Menu {
+                    Button("Work it out from pictures") {
+                        model.signedIn(for: .sendPictures) { model.sendsPictures = true }
+                    }
+                    Button("Ask first") { model.sendsPictures = false }
+                } label: {
+                    LinkRow(
+                        title: "Videos without a recipe",
+                        value: looksAtVideos ? String(localized: "Work it out") : String(localized: "Ask first"),
+                        icon: "chevron.up.chevron.down"
+                    )
+                }
+                .padding(.top, 12)
+                Text(
+                    "When nobody tells the recipe, up to 32 pictures from the video and its words go to Comal’s server, which works out a recipe. It doesn’t keep them."
                 )
                 .type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 8)
                 SectionTitle("Contact").padding(.top, 28)
@@ -96,9 +113,15 @@ struct SettingsView: View {
                 .confirmationDialog("Delete your account?", isPresented: $isDeleting, titleVisibility: .visible) {
                     Button("Delete account", role: .destructive) { delete() }
                 } message: {
-                    Text(
-                        "Your name, handle and public recipes are deleted for good. Your recipes, meals and recordings stay on this iPhone, but no longer on your other devices."
-                    )
+                    if let home = model.library.household {
+                        Text(
+                            "Your name, handle and public recipes are deleted for good, and you leave \(home.name). Whoever is left keeps the recipes in our cookbook. Yours, your meals and recordings stay on this iPhone, but no longer on your other devices."
+                        )
+                    } else {
+                        Text(
+                            "Your name, handle and public recipes are deleted for good. Your recipes, meals and recordings stay on this iPhone, but no longer on your other devices."
+                        )
+                    }
                 }
                 .type(.body).foregroundStyle(Color.destructive).frame(minHeight: 48)
             Text(
@@ -108,6 +131,8 @@ struct SettingsView: View {
         }
         .padding(.top, 28)
     }
+
+    private var looksAtVideos: Bool { model.sendsPictures && model.isSignedIn }
 
     private var recordingsSize: String {
         let size = memos.reduce(0) { $0 + model.library.memoSize($1.id) }

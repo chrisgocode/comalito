@@ -10,6 +10,7 @@ let package = Package(
     targets: [
         .target(
             name: "ComalitoKit",
+            resources: [.copy("Import/ReadPage.js")],
             swiftSettings: [
                 .treatAllWarnings(as: .error),
                 .enableUpcomingFeature("MemberImportVisibility"),

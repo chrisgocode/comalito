@@ -79,7 +79,9 @@ public enum RecipeWriter {
                             }
                         }
                     }
-                    whole.notes = CommonFoods.leftOut(of: whole, from: resolved.text, language: transcript.language)
+                    if transcript.isWritten != true {
+                        whole.notes = CommonFoods.leftOut(of: whole, from: resolved.text, language: transcript.language)
+                    }
                     var draft = checker.check(whole)
                     if !draft.isEmpty, draft.nameCheck != nil || draft.content.title.isEmpty {
                         let foods = draft.content.ingredients

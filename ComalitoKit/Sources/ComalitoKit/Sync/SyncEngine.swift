@@ -12,6 +12,8 @@ import Observation
 
     public private(set) var state = State.idle
     public private(set) var lastSynced: Date?
+    /// The household this person was in until somebody removed them, to say so once.
+    public var removedFrom: String?
 
     private let library: Library
     private let api: API
@@ -20,6 +22,9 @@ import Observation
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var isAskedAgain = false
     @ObservationIgnored private var failures = 0
+    /// When somebody at home last changed something.
+    @ObservationIgnored private(set) var lastHomeNews: Date?
+    @ObservationIgnored private var isLeaving = false
     @ObservationIgnored private let network = NWPathMonitor()
 
     public init(library: Library, api: API) {
@@ -77,6 +82,7 @@ import Observation
             try library.startOverIfAppWasUpdated()
             try await push()
             try await pull()
+            try await pullHome()
             try library.settleRecipes()
             await uploads.start()
             failures = 0
@@ -132,6 +138,51 @@ import Observation
             try library.apply(page)
             guard page.more else { return }
         }
+    }
+
+    // MARK: - Home
+
+    private func pullHome() async throws {
+        while true {
+            var query: [String: String] = [:]
+            if let home = library.household {
+                query = ["household": home.id.uuidString.lowercased(), "after": String(home.cursor)]
+            }
+            let page: Wire.HomeReply = try await api.get("/v1/household/pull", query)
+            if !page.items.isEmpty { lastHomeNews = .now }
+            if page.household == nil, let home = library.household {
+                // Their copies are in their own stream by now. They come first, so nothing disappears in between.
+                let name = home.name
+                try await pull()
+                try library.settleHome()
+                try library.leaveHome()
+                if !isLeaving { removedFrom = name }
+                return
+            }
+            try library.apply(page)
+            guard page.more else { break }
+        }
+        try library.settleHome()
+    }
+
+    /// One quick question, without everything else a sync does. Full syncs go first.
+    func lookHome() async {
+        guard state == .idle, run == nil, library.household != nil, library.people.count > 1 else { return }
+        guard library.nextBatch(limit: 1).ids.isEmpty else { return await sync() }
+        do {
+            try await pullHome()
+            try library.settleRecipes()
+        } catch {
+            // The next look, or the next sync, tries again and says so if it can't.
+        }
+    }
+
+    func changeHome(_ change: (API) async throws -> Void) async throws {
+        await sync()
+        isLeaving = true
+        defer { isLeaving = false }
+        try await change(api)
+        await sync()
     }
 
     // MARK: - Publishing

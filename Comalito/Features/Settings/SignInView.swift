@@ -74,6 +74,8 @@ struct SignInView: View {
         case .follow(let name): "Sign in to follow \(name)"
         case .makeItMine: "Sign in to make it yours"
         case .sendWords: "Sign in to send the words"
+        case .sendPictures: "Sign in to send the pictures"
+        case .kitchen: "Sign in to share your kitchen"
         case .friends, .betterRecipes: "Sign in to Comal"
         }
     }
@@ -81,7 +83,8 @@ struct SignInView: View {
     private var detail: LocalizedStringKey {
         switch request.reason {
         case .publish: "You choose the name and @handle people see on this recipe."
-        case .sendWords: "The server writes a recipe only for people it knows, so nobody can misuse it."
+        case .sendWords, .sendPictures: "The server writes a recipe only for people it knows, so nobody can misuse it."
+        case .kitchen: "A shared week and grocery list need a place where everyone at home can reach them."
         default: "Your recipes stay yours, and the same on all your devices."
         }
     }

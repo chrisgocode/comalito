@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { AppEnv, Env } from '../env'
 import { exchangeCode, verifyIdentityToken } from '../lib/apple'
 import { ApiError, constraintFailed, notFound, unauthorized } from '../lib/errors'
+import { homeFor, leave } from '../lib/household'
 import { checkText } from '../lib/moderation'
 import { body } from '../lib/request'
 import { handle } from '../lib/schemas'
@@ -141,7 +142,10 @@ meRoutes.patch('/', async (c) => {
 /** Everything disappears for other people now, and the same Apple Account can start over at once. The job erases the rest, and cron makes sure it finishes. */
 meRoutes.delete('/', async (c) => {
   const userId = c.get('userId')
+  // Somebody added to a household in this very moment is taken out by the job.
+  const home = await homeFor(c.env.DB, userId)
   await c.env.DB.batch([
+    ...(home ? leave(c.env.DB, userId, home.household_id, { erases: true }) : []),
     c.env.DB.prepare(
       `UPDATE users SET status = 'deleting', deleting_at = ?, apple_sub = 'deleted:' || id, name = NULL, handle = NULL
        WHERE id = ? AND status = 'active'`,

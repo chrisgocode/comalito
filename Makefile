@@ -1,4 +1,4 @@
-SWIFT_DIRS := Comalito ComalitoKit/Package.swift ComalitoKit/Sources ComalitoKit/Tests
+SWIFT_DIRS := Comalito ComalitoShare ComalitoKit/Package.swift ComalitoKit/Sources ComalitoKit/Tests
 SIMULATOR ?= iPhone 17
 
 .PHONY: setup format lint lint-app lint-backend test test-models test-server build server testflight

@@ -19,11 +19,15 @@ publishRoutes.post('/:id/publish', async (c) => {
   if (!success) throw new ApiError(429, 'slow_down')
 
   const db = c.env.DB
-  const [profile, version, photo] = await db.batch<{ handle: string | null; ready: number }>([
+  const [profile, version, photo] = await db.batch<{
+    handle: string | null
+    ready: number
+    link: string | null
+  }>([
     db.prepare('SELECT handle, name IS NOT NULL AS ready FROM users WHERE id = ?').bind(userId),
     db
       .prepare(
-        `SELECT 1 AS ready FROM recipe_versions v JOIN recipes r ON r.id = v.recipe_id
+        `SELECT 1 AS ready, v.content ->> '$.link' AS link FROM recipe_versions v JOIN recipes r ON r.id = v.recipe_id
          WHERE v.id = ? AND r.id = ? AND r.user_id = ? AND r.deleted_at IS NULL`,
       )
       .bind(input.versionId, recipeId, userId),
@@ -36,6 +40,8 @@ publishRoutes.post('/:id/publish', async (c) => {
   }
   // Both arrive through sync and background uploads. The phone waits for them, then asks again.
   if (!version?.results[0]) throw new ApiError(409, 'recipe_not_synced')
+  // Somebody else's page. The app offers to share its link instead.
+  if (version.results[0].link) throw new ApiError(403, 'from_a_page')
   if (input.photoId && !photo?.results[0]?.ready) throw new ApiError(409, 'photo_not_synced')
 
   // The check's answer names this submission, so it can't approve a later one by mistake.

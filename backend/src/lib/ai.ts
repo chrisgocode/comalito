@@ -13,14 +13,33 @@ const chatReply = z.object({
  */
 export async function generate<Schema extends z.ZodType>(
   ai: Ai,
-  request: { schema: Schema; name: string; instructions: string; input: string; maxTokens: number },
+  request: {
+    schema: Schema
+    name: string
+    instructions: string
+    input: string
+    /** JPEGs in base64, in order. At most 32, or the model refuses them all. */
+    pictures?: string[]
+    maxTokens: number
+  },
 ): Promise<z.output<Schema>> {
   let failure: unknown
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const reply = await (ai as unknown as Models).run('@cf/google/gemma-4-26b-a4b-it', {
       messages: [
         { role: 'system', content: request.instructions },
-        { role: 'user', content: request.input },
+        {
+          role: 'user',
+          content: request.pictures
+            ? [
+                { type: 'text', text: request.input },
+                ...request.pictures.map((jpeg) => ({
+                  type: 'image_url',
+                  image_url: { url: `data:image/jpeg;base64,${jpeg}` },
+                })),
+              ]
+            : request.input,
+        },
       ],
       response_format: {
         type: 'json_schema',

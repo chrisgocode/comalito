@@ -30,6 +30,11 @@ public enum StepReader {
                 else { continue }
                 if isHour(unit), hourAfter(count) {
                     let extra = words.dropFirst(index + count + 1)
+                    if let (minutes, used) = SpokenNumber.read(extra), let next = extra.dropFirst(used).first,
+                        isMinute(next), minutes < 60
+                    {
+                        return Int((value * 60 + minutes).rounded())
+                    }
                     let half = extra.starts(with: ["and", "a", "half"]) || extra.starts(with: ["y", "media"])
                     return Int((value * 60).rounded()) + (half ? 30 : 0)
                 }

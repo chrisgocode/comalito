@@ -10,9 +10,14 @@ struct DraftChecker {
     private let stemSet: Set<String>
     private let numbers: Set<Double>
     private let resolvedText: String
+    /// Read from a page or a photo. Its lists say exactly what the cook means, unlike speech.
+    private let isWritten: Bool
+    /// What was written, each line read as an ingredient.
+    private let lines: [Ingredient]
 
     init(transcript: Transcript, resolved: SelfCorrections.Result) {
         self.transcript = transcript
+        isWritten = transcript.isWritten == true
         corrections = resolved.corrections
         resolvedText = resolved.text
         keys = transcript.words.flatMap { word in
@@ -20,7 +25,18 @@ struct DraftChecker {
         }
         stems = keys.map { Words.stem($0) }
         stemSet = Set(stems.flatMap { $0.split(separator: "-").map(String.init) + [$0] })
-        numbers = SpokenNumber.all(in: keys)
+        // "10-12 mins", "350°F" and "1/2 hours" hold numbers inside their words.
+        let digits = resolved.text.matches(of: /\d+(?:\.\d+)?/).compactMap { Double($0.0)?.hundredths }
+        numbers = SpokenNumber.all(in: keys).union(Self.numbers(in: resolved.text)).union(digits)
+        lines =
+            isWritten
+            ? transcript.text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+                // "6. Heat vegetable oil" is a step.
+                .filter { !$0.contains(/^\d+[.):]\s/) }.map { Ingredient(line: $0) } : []
+    }
+
+    private static func numbers(in text: String) -> Set<Double> {
+        SpokenNumber.all(in: Amount.spaced(text).split(whereSeparator: \.isWhitespace).map { Words.key($0) })
     }
 
     /// `finished` is false while the model is still writing: the lines are checked, but nothing is flagged as missing.
@@ -37,7 +53,10 @@ struct DraftChecker {
         for item in written.ingredients {
             guard let line = ingredient(item, spoken), !isMadeHere(line) else { continue }
             let name = Words.significant(in: line.name).joined(separator: " ")
-            if let index = seen[name] ?? content.ingredients.firstIndex(where: { isSameFood($0.name, line.name) }) {
+            let same = seen[name] ?? content.ingredients.firstIndex { !isWritten && isSameFood($0.name, line.name) }
+            // A written list may have garlic for the meat and again for the sauce.
+            let isAnother = same.map { isWritten && ![content.ingredients[$0].amount, line.amount].contains("") }
+            if let index = same, isAnother != true {
                 if line.name.count > content.ingredients[index].name.count {
                     content.ingredients[index].name = line.name
                 }
@@ -73,7 +92,13 @@ struct DraftChecker {
     }
 
     func isNameSaid(_ name: String, foods: [Ingredient], mustBeIntroduced: Bool = false) -> Bool {
-        DishName.isSaid(name, in: keys, foods: foods.map(\.name), mustBeIntroduced: mustBeIntroduced)
+        // A heading is a name, without anyone introducing it.
+        let title = Words.stems(in: name)
+        if isWritten, title.count > 1 {
+            let words = Words.stems(in: transcript.text)
+            if words.indices.contains(where: { words[$0...].starts(with: title) }) { return true }
+        }
+        return DishName.isSaid(name, in: keys, foods: foods.map(\.name), mustBeIntroduced: mustBeIntroduced)
     }
 
     private func ingredient(_ item: WrittenRecipe.Ingredient, _ spoken: SpokenIngredients) -> Ingredient? {
@@ -88,7 +113,9 @@ struct DraftChecker {
             !unitStems.isEmpty && unitStems.allSatisfy(isStemSaid) && !unitStems.allSatisfy(nameStems.contains)
 
         var amount = ""
-        if let said = spoken.amount(of: name) {
+        if isWritten {
+            amount = writtenAmount(item, of: name)
+        } else if let said = spoken.amount(of: name) {
             amount = said
         } else if let quantity = Amount(item.quantity), numbers.contains(quantity.low.hundredths) {
             amount = quantity.number
@@ -101,11 +128,26 @@ struct DraftChecker {
         }
 
         let preparation = item.preparation.trimmed(to: 90)
-        let isRealPreparation = !preparation.isEmpty && spoken.isPreparation(preparation, of: name)
+        let isRealPreparation =
+            !preparation.isEmpty && (isWritten ? wasSaid(preparation) : spoken.isPreparation(preparation, of: name))
         if isRealPreparation, !Words.stems(in: preparation).allSatisfy(nameStems.contains) {
             name += ", \(preparation)"
         }
         return Ingredient(amount: amount, name: name)
+    }
+
+    /// The model copies an amount from a written list as it is, so it only has to be there: "6–7 heaping tbsp".
+    private func writtenAmount(_ item: WrittenRecipe.Ingredient, of name: String) -> String {
+        let copied = "\(item.quantity.trimmed(to: 60)) \(item.unit.trimmed(to: 40))".trimmingCharacters(
+            in: .whitespaces
+        )
+        if !copied.isEmpty, Self.numbers(in: copied).isSubset(of: numbers),
+            Words.stems(in: copied.replacing(/[\d¼½¾⅓⅔⅛⅜⅝⅞]+/, with: " ")).allSatisfy(isStemSaid)
+        {
+            return Amount.display(copied)
+        }
+        let food = Set(Words.stems(in: name.split(separator: ",").first.map(String.init) ?? name))
+        return lines.first { !$0.amount.isEmpty && food.isSubset(of: Words.stems(in: $0.name)) }?.amount ?? ""
     }
 
     private func step(_ item: WrittenRecipe.Step) -> Step? {
@@ -143,6 +185,7 @@ struct DraftChecker {
     /// "Medio" also comes from "medio repollo", so the word has to be near one for the stove.
     private func isHeatSaid(_ level: String) -> Bool {
         let start = Words.key(level).prefix(3)
+        if isWritten { return keys.contains { $0.hasPrefix(start) } }
         return keys.indices.contains { index in
             guard keys[index].hasPrefix(start) else { return false }
             return keys[max(0, index - 4)..<min(keys.count, index + 4)].contains { Self.stoveWords.contains($0) }
@@ -307,6 +350,7 @@ struct DraftChecker {
     }
 
     private func firstMention(of name: String) -> SpokenMoment? {
+        if isWritten { return nil }
         let wanted = Words.significant(in: name.split(separator: ",").first.map(String.init) ?? name)
         let index = transcript.words.firstIndex { word in
             Words.stems(in: word.text).contains { wanted.contains($0) }

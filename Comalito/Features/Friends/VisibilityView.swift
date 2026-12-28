@@ -8,14 +8,18 @@ struct VisibilityView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var isForAnyone: Bool
+    @State private var audience: Audience
     @State private var photo: UUID?
     @State private var isWorking = false
+
+    private enum Audience { case onlyMe, home, anyone }
 
     init(recipe: RecipeRecord, meals: [MealRecord]) {
         self.recipe = recipe
         self.meals = meals
-        _isForAnyone = State(initialValue: recipe.publication != .onlyMe)
+        _audience = State(
+            initialValue: recipe.publication != .onlyMe ? .anyone : recipe.isAtHome ? .home : .onlyMe
+        )
         _photo = State(initialValue: Self.livePhoto(recipe, meals))
     }
 
@@ -24,6 +28,12 @@ struct VisibilityView: View {
         recipe.livePhotoID.flatMap { live in meals.first { $0.photoID == live }?.id }
     }
 
+    /// It belongs to whoever wrote the page. The server refuses it too.
+    private var page: URL? { recipe.content.link.flatMap(URL.init(string:)) }
+    private var isForAnyone: Bool { audience == .anyone }
+    private var home: String? { model.library.household?.name }
+    /// "Mamá and Beto", also when nobody came yet.
+    private var others: String { model.library.othersNames ?? String(localized: "Whoever you invite") }
     private var photos: [MealRecord] { meals.filter { $0.photoID != nil } }
     private var isShared: Bool { recipe.publication != .onlyMe }
     private var isPublic: Bool { recipe.publication == .isPublic || recipe.publication == .hidden }
@@ -37,9 +47,24 @@ struct VisibilityView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(dish: recipe.title).type(.draftName).padding(.bottom, 14)
-                    ChoiceRow(title: "Only me", isChosen: !isForAnyone) { isForAnyone = false }
-                    ChoiceRow(title: "Anyone", detail: "Including people you don’t know", isChosen: isForAnyone) {
-                        isForAnyone = true
+                    ChoiceRow(
+                        title: "Only me",
+                        detail: home == nil ? nil : "Not even at home",
+                        isChosen: audience == .onlyMe
+                    ) { audience = .onlyMe }
+                    if home != nil {
+                        ChoiceRow(
+                            title: "Our cookbook",
+                            detail: "\(others) can cook it and change it",
+                            isChosen: audience == .home
+                        ) { audience = .home }
+                    }
+                    if page == nil {
+                        ChoiceRow(
+                            title: "Anyone",
+                            detail: home.map { "Also people outside \($0)" } ?? "Including people you don’t know",
+                            isChosen: isForAnyone
+                        ) { audience = .anyone }
                     }
                     lists.padding(.top, 24)
                     if isForAnyone, !photos.isEmpty { photoPicker }
@@ -47,7 +72,7 @@ struct VisibilityView: View {
                 }
                 .foregroundStyle(Color.ink)
                 .padding(Space.margin)
-                .animation(.easeInOut(duration: 0.25), value: isForAnyone)
+                .animation(.easeInOut(duration: 0.25), value: audience)
             }
             .background(Color.ground)
             .safeAreaBar(edge: .bottom) { action.padding(.horizontal, Space.margin) }
@@ -62,39 +87,46 @@ struct VisibilityView: View {
 
     @ViewBuilder private var lists: some View {
         VStack(alignment: .leading, spacing: 24) {
-            if isForAnyone {
-                list("Anyone can see", icon: "eye") {
-                    Text("The name, ingredients, steps and notes")
-                    if let from = recipe.from { Text("“from \(from)”") }
-                    Text("What changed, and why")
-                    if photo != nil { Text("The photo you chose") }
-                    Text("Your name and @handle")
+            switch audience {
+            case .anyone:
+                list("Anyone can see") {
+                    FactRow("eye", "The name, ingredients, steps and notes")
+                    if let from = recipe.from { FactRow("eye", "“from \(from)”") }
+                    FactRow("eye", "What changed, and why")
+                    if photo != nil { FactRow("eye", "The photo you chose") }
+                    FactRow("eye", "Your name and @handle")
                 }
-                list("Only you can see", icon: "lock") {
-                    Text(
+                list(home == nil ? "Only you can see" : "They can’t see") {
+                    FactRow(
+                        "lock",
                         photo == nil
                             ? "Your meals: photos, dates, stars and notes"
                             : "Your meals: other photos, dates, stars and notes"
                     )
-                    if recipe.memoID != nil { Text("The recording") }
+                    if recipe.memoID != nil { FactRow("lock", "The recording") }
                 }
-            } else {
-                list("Only you can see", icon: "lock") { Text("Everything about this recipe") }
+            case .home:
+                list("At home they see") {
+                    FactRow("book", "The recipe, and every change from now on")
+                    FactRow("circle.circle", "The plates you show, with day and name")
+                }
+                list("Only you see") {
+                    FactRow(
+                        "lock",
+                        recipe.memoID == nil ? "Your stars and your notes" : "The recording, your stars and your notes"
+                    )
+                    if !recipe.isAtHome { FactRow("lock", "Changes from before you shared it") }
+                }
+            case .onlyMe:
+                list("Only you can see") { FactRow("lock", "Everything about this recipe") }
             }
         }
     }
 
-    private func list(_ title: LocalizedStringKey, icon: String, @ViewBuilder lines: () -> some View) -> some View {
+    private func list(_ title: LocalizedStringKey, @ViewBuilder lines: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title)
-            Group(subviews: lines()) { lines in
-                ForEach(lines) { line in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Image(systemName: icon).font(.subheadline).foregroundStyle(Color.secondaryInk).frame(width: 22)
-                        line.type(.body)
-                    }
-                }
-            }
+            lines()
         }
     }
 
@@ -132,30 +164,56 @@ struct VisibilityView: View {
 
     private var note: LocalizedStringKey {
         if isForAnyone {
-            "Comal checks the recipe first. You can go back to Only me, but people who already made it theirs keep their copy."
-        } else if isShared {
-            "Nobody new can open it, and its link stops working. People who already made it theirs keep their copy."
-        } else {
-            "This is how every recipe starts."
+            return
+                "Comal checks the recipe first. You can stop at any time, but people who already made it theirs keep their copy."
         }
+        if isShared {
+            return
+                "Nobody new can open it, and its link stops working. People who already made it theirs keep their copy."
+        }
+        if audience == .onlyMe, recipe.isAtHome {
+            return "It leaves our cookbook. \(others) can keep a copy for 30 days."
+        }
+        if let page {
+            return
+                "This recipe is from \(RecipeSource.site(of: page) ?? page.absoluteString), so it can’t be published here. Send people the page instead."
+        }
+        return audience == .home ? "Only you can take it out or delete it." : "This is how every recipe starts."
     }
 
     @ViewBuilder private var action: some View {
-        if isForAnyone, hasChanges {
-            Button(action: publish) {
+        if isForAnyone {
+            if hasChanges {
+                Button(action: publish) {
+                    if isWorking {
+                        ProgressView().tint(Color.onAction)
+                    } else {
+                        Text(isPublic ? "Publish changes" : "Publish")
+                    }
+                }
+                .buttonStyle(.primary).disabled(isWorking || recipe.isReadOnly)
+            }
+        } else if isShared {
+            Button(action: unpublish) {
                 if isWorking {
                     ProgressView().tint(Color.onAction)
                 } else {
-                    Text(isPublic ? "Publish changes" : "Publish")
+                    Text(audience == .home ? "Go back to our cookbook" : "Go back to Only me")
                 }
             }
-            .buttonStyle(.primary).disabled(isWorking || recipe.isReadOnly)
-        } else if !isForAnyone, isShared {
-            Button(action: unpublish) {
-                if isWorking { ProgressView().tint(Color.onAction) } else { Text("Go back to Only me") }
-            }
             .buttonStyle(.primary).disabled(isWorking)
+        } else if recipe.isAtHome != (audience == .home) {
+            Button(audience == .home ? "Put in our cookbook" : "Take it out") { if saveAtHome() { dismiss() } }
+                .buttonStyle(.primary)
+        } else if let page {
+            ShareLink(item: page) { Text("Share the page") }.buttonStyle(.primary)
         }
+    }
+
+    /// Anyone includes the people at home.
+    private func saveAtHome() -> Bool {
+        guard home != nil else { return true }
+        return model.save { try model.library.setAtHome([recipe.id], audience != .onlyMe) }
     }
 
     private func publish() {
@@ -167,6 +225,7 @@ struct VisibilityView: View {
             isWorking = true
             defer { isWorking = false }
             guard let recipe = model.library.recipe(id), let sync = model.session.sync else { return }
+            _ = saveAtHome()
             do {
                 try await sync.publish(recipe, meal: photo.flatMap { model.library.meal($0) })
                 if model.recipePath.isEmpty { model.recipePath.append(recipe) }
@@ -186,7 +245,7 @@ struct VisibilityView: View {
             defer { isWorking = false }
             do {
                 try await model.session.sync?.unpublish(recipe)
-                dismiss()
+                if saveAtHome() { dismiss() }
             } catch {
                 model.problem = "That didn’t work, so people can still see it. Check your connection and try again."
             }

@@ -48,7 +48,7 @@ struct PublicRecipeView: View {
                 if let from = recipe.content.from {
                     Text("from \(from)").type(.supporting).foregroundStyle(Color.secondaryInk).padding(.top, 12)
                 }
-                RecipeBody(content: recipe.content, servings: $servings).padding(.top, 14)
+                RecipeBody(content: recipe.content, servings: $servings) {}.padding(.top, 14)
                 changes
             }
             .foregroundStyle(Color.ink)

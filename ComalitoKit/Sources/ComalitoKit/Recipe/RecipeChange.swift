@@ -92,13 +92,23 @@ public struct DatedChange: Hashable, Identifiable, Sendable {
     public var change: RecipeChange
     public var reason: String?
     public var date: Date
+    /// Who changed it. Only for recipes that several people at home change.
+    public var author: Author?
+
+    public enum Author: Hashable, Sendable {
+        case me
+        case person(String)
+        /// Their account is deleted.
+        case someoneWhoLeft
+    }
 
     public var id: ID { ID(version: versionID, line: change.id) }
 
-    public init(versionID: UUID, change: RecipeChange, reason: String?, date: Date) {
+    public init(versionID: UUID, change: RecipeChange, reason: String?, date: Date, author: Author? = nil) {
         self.versionID = versionID
         self.change = change
         self.reason = reason
         self.date = date
+        self.author = author
     }
 }

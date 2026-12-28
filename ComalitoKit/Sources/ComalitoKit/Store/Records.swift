@@ -3,24 +3,24 @@ import SwiftData
 
 /// The newest record layout this app understands. Raise it together with `CURRENT_SCHEMA` in the backend.
 public enum SyncSchema {
-    public static let current = 1
+    public static let current = 3
+    /// For everything that hasn't changed since. An older app on another device can then still edit it.
+    static let first = 1
+
+    /// 2: a recipe can have a link, which an older app would drop.
+    static func needed(by content: RecipeContent) -> Int { content.link == nil ? first : 2 }
 }
 
-/// The first shipped layout. Later ones get their own `VersionedSchema` and a migration stage.
-public enum StoreV1: VersionedSchema {
-    public static let versionIdentifier = Schema.Version(1, 0, 0)
-    public static var models: [any PersistentModel.Type] {
-        [
-            RecipeRecord.self, VersionRecord.self, MealRecord.self, PhotoRecord.self, MemoRecord.self,
-            OutboxRecord.self,
-            SyncRecord.self,
-        ]
-    }
-}
-
-enum StoreMigrations: SchemaMigrationPlan {
-    static var schemas: [any VersionedSchema.Type] { [StoreV1.self] }
-    static var stages: [MigrationStage] { [] }
+/// Everything a library stores. A new record, or a new property that is optional or has a default, needs no more than
+/// being added here: SwiftData brings older files along by itself. `LibraryTests` opens one of every shipped layout.
+/// Anything else needs a `VersionedSchema` with frozen copies of the old records, and a migration plan.
+enum Store {
+    static let schema = Schema([
+        RecipeRecord.self, VersionRecord.self, MealRecord.self, PhotoRecord.self, MemoRecord.self,
+        GroceryRecord.self, PlanRecord.self,
+        HouseholdRecord.self, PersonRecord.self, PlateRecord.self,
+        OutboxRecord.self, SyncRecord.self,
+    ])
 }
 
 /// A recipe as it is now. Change it only through `Library`.
@@ -56,12 +56,24 @@ enum StoreMigrations: SchemaMigrationPlan {
     public internal(set) var livePhotoID: UUID?
     var isHiddenByReports: Bool
 
+    /// Whose recipe it is, when it is somebody else's at home. Nothing for their own.
+    public internal(set) var ownerID: UUID?
+    /// In the household's cookbook.
+    public internal(set) var isAtHome = false
+    /// Somebody at home put it in, and it wasn't opened yet.
+    public internal(set) var isNewAtHome = false
+    /// When its owner took it out of the cookbook. A copy can be kept for a while.
+    public internal(set) var leftHomeAt: Date?
+    /// The recipe that took this one's place when somebody left. This one goes once everything points there.
+    var replacedByID: UUID?
+    private var questionsData: Data?
+
     init(id: UUID, content: RecipeContent, versionID: UUID, createdAt: Date) {
         self.id = id
         title = content.title
         from = content.from
         self.versionID = versionID
-        schema = SyncSchema.current
+        schema = SyncSchema.needed(by: content)
         contentData = JSON.encode(content)
         self.createdAt = createdAt
         updatedAt = createdAt
@@ -76,13 +88,22 @@ enum StoreMigrations: SchemaMigrationPlan {
     /// Written by a newer version of the app. Shown, but not edited, so no field is lost.
     public var isReadOnly: Bool { schema > SyncSchema.current }
 
-    func show(_ content: RecipeContent, version: UUID, schema: Int = SyncSchema.current) {
+    func show(_ content: RecipeContent, version: UUID, schema: Int? = nil) {
         title = content.title
         from = content.from
         contentData = JSON.encode(content)
         versionID = version
-        self.schema = schema
+        self.schema = schema ?? SyncSchema.needed(by: content)
     }
+
+    /// What two people changed on the same line at the same time. Theirs stands until this is answered.
+    public internal(set) var questions: [RecipeMerge.Question] {
+        get { questionsData.flatMap { JSON.decode([RecipeMerge.Question].self, from: $0) } ?? [] }
+        set { questionsData = newValue.isEmpty ? nil : JSON.encode(newValue) }
+    }
+
+    /// Only the person it belongs to can publish, delete or take out a recipe.
+    public var isMine: Bool { ownerID == nil }
 
     /// Changes made since it was published stay private until they are published too.
     public var hasUnpublishedChanges: Bool { liveVersionID.map { $0 != versionID } ?? false }
@@ -117,12 +138,15 @@ enum StoreMigrations: SchemaMigrationPlan {
     /// Why it was changed, in the cook's words.
     public private(set) var reason: String?
     public private(set) var createdAt: Date
+    /// Who saved it at home, and what they were called then. Nothing for a recipe's own cook.
+    public internal(set) var authorID: UUID?
+    public internal(set) var authorName: String?
 
     init(id: UUID, recipeID: UUID, parentID: UUID?, content: RecipeContent, reason: String?, createdAt: Date) {
         self.id = id
         self.recipeID = recipeID
         self.parentID = parentID
-        schema = SyncSchema.current
+        schema = SyncSchema.needed(by: content)
         contentData = JSON.encode(content)
         self.reason = reason
         self.createdAt = createdAt
@@ -147,6 +171,8 @@ enum StoreMigrations: SchemaMigrationPlan {
     var schema: Int
     var updatedAt: Date
     public internal(set) var deletedAt: Date?
+    /// Not shown at home, although the recipe is in the cookbook.
+    public internal(set) var isHiddenAtHome = false
 
     init(id: UUID) {
         self.id = id
@@ -154,7 +180,7 @@ enum StoreMigrations: SchemaMigrationPlan {
         cookedAt = .now
         note = ""
         rimName = Rim.steel.rawValue
-        schema = SyncSchema.current
+        schema = SyncSchema.first
         updatedAt = .distantPast
     }
 
@@ -209,6 +235,10 @@ public struct PhotoCrop: Codable, Hashable, Sendable {
         /// The speech model isn't on this phone yet.
         case waitingForSpeechModel
         case nothingHeard
+        /// The page doesn't open, for example because it needs an account.
+        case cannotOpen
+        /// Neither said nor written, but a video shows it. Our server can look at its pictures if the person agrees.
+        case needsPictures
         // For all of these, the words can be sent to our server if the person agrees.
         /// This phone can't run Apple Intelligence.
         case cannotWrite
@@ -235,6 +265,9 @@ public struct PhotoCrop: Codable, Hashable, Sendable {
         stageName = Stage.recorded.rawValue
     }
 
+    /// Whether there is something to play. Pages, photos and silent videos have no sound.
+    public var hasSound: Bool { duration > 0 }
+
     public internal(set) var stage: Stage {
         get { Stage(rawValue: stageName) ?? .recorded }
         set { stageName = newValue.rawValue }
@@ -260,7 +293,7 @@ public struct PhotoCrop: Codable, Hashable, Sendable {
 @Model final class OutboxRecord {
     @Attribute(.unique) var id: UUID
     var order: Int
-    /// The recipe or meal it changes.
+    /// The recipe, meal or entry it changes.
     var recordID: UUID
     var isRecipe: Bool
     var payload: Data

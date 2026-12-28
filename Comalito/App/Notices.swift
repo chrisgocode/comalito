@@ -32,11 +32,21 @@ enum Notices {
                 }
         } else if isPaused {
             content.title = String(localized: "Your recipe isn’t finished")
-            content.body = String(localized: "Open Comal and it goes on from where it was. Your recording is safe.")
+            content.body = String(localized: "Open Comal and it goes on from where it was. Nothing is lost.")
         } else {
             content.title = String(localized: "Your recipe needs you")
             switch memo.problem {
-            case .nothingHeard: content.body = String(localized: "Comal didn’t hear a recipe in that recording.")
+            case .nothingHeard:
+                content.body =
+                    memo.isRecording
+                    ? String(localized: "Comal didn’t hear a recipe in that recording.")
+                    : String(localized: "Comal didn’t find a recipe in what you saved.")
+            case .needsPictures:
+                content.body = String(
+                    localized: "The video doesn’t say how to make it. Comal can work it out if you like."
+                )
+            case .cannotOpen:
+                content.body = String(localized: "The page from \(memo.placeholder) didn’t open.")
             case .cannotWrite:
                 content.body = String(localized: "This iPhone can’t write it by itself. Choose what to do.")
             case .appleIntelligenceOff:

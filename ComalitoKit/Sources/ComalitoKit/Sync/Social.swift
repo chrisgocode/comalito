@@ -180,38 +180,70 @@ extension API {
 
     /// Sends only the words, never the recording, after the person has agreed.
     func write(_ transcript: Transcript) async throws -> RecipeDraft {
-        let written = try await draft(RecipeWriter.wordsToSend(transcript), language: transcript.language)
+        let written = try await draft(
+            RecipeWriter.wordsToSend(transcript),
+            language: transcript.language,
+            isWritten: transcript.isWritten == true
+        )
         var draft = RecipeWriter.check(written, against: transcript)
         draft.isFromServer = true
         return draft
     }
 
-    private func draft(_ words: String, language: String) async throws -> WrittenRecipe {
-        struct Reply: Decodable {
-            struct Ingredient: Decodable {
-                var amount: String?
-                var name: String
-            }
-
-            struct Step: Decodable {
-                var text: String
-                var minutes: Int?
-            }
-
-            var title: String
-            var from: String?
-            var servings: Int?
-            var ingredients: [Ingredient]
-            var steps: [Step]
+    /// Works a recipe out from a video's pictures. Only after the person has agreed to send those too.
+    func look(at stills: [Data], with transcript: Transcript) async throws -> RecipeDraft {
+        struct Body: Encodable {
+            var pictures: [Data]
+            var words: String
+            var language: String
         }
-        let body = JSON.encode(["transcript": words, "language": language])
-        let reply: Reply = try await call("POST", "/v1/draft", body: body, timeout: 180)
-        return WrittenRecipe(
-            title: reply.title,
-            from: reply.from ?? "",
-            servings: reply.servings ?? 0,
-            ingredients: reply.ingredients.map { .init(quantity: $0.amount ?? "", name: $0.name) },
-            steps: reply.steps.map { .init(text: $0.text, minutes: $0.minutes ?? 0) }
-        )
+        let words = String(transcript.text.prefix(4000))
+        // The server takes 2 MB. Base64 adds a third.
+        var pictures = stills
+        while pictures.count > 8, pictures.reduce(0, { $0 + $1.count }) > 1_400_000 {
+            pictures = pictures.enumerated().filter { $0.offset % 4 != 3 }.map(\.element)
+        }
+        let body = JSON.encode(Body(pictures: pictures, words: words, language: transcript.language))
+        let reply: DraftReply = try await call("POST", "/v1/draft/look", body: body, timeout: 180)
+        return RecipeDraft(seen: reply.written)
+    }
+
+    private struct DraftReply: Decodable {
+        struct Ingredient: Decodable {
+            var amount: String?
+            var name: String
+        }
+
+        struct Step: Decodable {
+            var text: String
+            var minutes: Int?
+        }
+
+        var title: String
+        var from: String?
+        var servings: Int?
+        var ingredients: [Ingredient]
+        var steps: [Step]
+
+        var written: WrittenRecipe {
+            WrittenRecipe(
+                title: title,
+                from: from ?? "",
+                servings: servings ?? 0,
+                ingredients: ingredients.map { .init(quantity: $0.amount ?? "", name: $0.name) },
+                steps: steps.map { .init(text: $0.text, minutes: $0.minutes ?? 0) }
+            )
+        }
+    }
+
+    private func draft(_ words: String, language: String, isWritten: Bool) async throws -> WrittenRecipe {
+        struct Body: Encodable {
+            var transcript: String
+            var language: String
+            var written: Bool
+        }
+        let body = JSON.encode(Body(transcript: words, language: language, written: isWritten))
+        let reply: DraftReply = try await call("POST", "/v1/draft", body: body, timeout: 180)
+        return reply.written
     }
 }

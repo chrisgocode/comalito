@@ -35,6 +35,10 @@ struct Plate: View {
         _image = State(initialValue: photoID.flatMap { PhotoCache.shared.image($0, Self.size(diameter)) })
     }
 
+    init(_ meal: Served, label: String? = nil, diameter: CGFloat) {
+        self.init(photoID: meal.photoID, crop: meal.crop, rim: meal.rim, label: label, diameter: diameter)
+    }
+
     init(_ meal: MealRecord, label: String? = nil, diameter: CGFloat) {
         self.init(photoID: meal.photoID, crop: meal.crop, rim: meal.rim, label: label, diameter: diameter)
     }

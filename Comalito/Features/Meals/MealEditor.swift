@@ -28,9 +28,12 @@ struct MealEditor: View {
         var why = ""
     }
 
-    init(meal: MealRecord?, recipe: RecipeRecord?) {
+    /// `title` and `day` come from a planned meal.
+    init(meal: MealRecord?, recipe: RecipeRecord?, title: String = "", day: Day? = nil) {
         self.meal = meal
         var entry = meal.map(Library.MealEntry.init) ?? Library.MealEntry()
+        if !title.isEmpty { entry.title = title }
+        if let day { entry.cookedAt = day.date }
         if let recipe {
             entry.recipeID = recipe.id
             entry.title = recipe.title
@@ -52,6 +55,7 @@ struct MealEditor: View {
                     }
                     FormRow(title: "Stars") { StarPicker(stars: $entry.stars) }
                     noteField
+                    if let others { showsAtHome(others) }
                     if let recipe, !recipe.isReadOnly, meal == nil { nextTimeSection(recipe) }
                 }
                 .foregroundStyle(Color.ink)
@@ -199,6 +203,24 @@ struct MealEditor: View {
             Rectangle().fill(Color.line).frame(height: 0.5).padding(.top, 8)
         }
         .padding(.top, 12)
+    }
+
+    // MARK: - At home
+
+    /// Who would see it: nobody unless the dish is in the cookbook and this person shows their plates.
+    private var others: String? {
+        let library = model.library
+        guard recipe?.isAtHome == true, let me = library.me.flatMap(library.person), me.showsPlates else { return nil }
+        return library.othersNames
+    }
+
+    private func showsAtHome(_ others: String) -> some View {
+        SwitchRow(
+            title: "Show in our cookbook",
+            detail: "\(others) can see the photo, the day and your name. Never your stars or note.",
+            isOn: Binding(get: { !entry.isHiddenAtHome }, set: { entry.isHiddenAtHome = !$0 })
+        )
+        .padding(.top, 8)
     }
 
     // MARK: - Next time

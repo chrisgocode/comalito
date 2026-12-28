@@ -206,12 +206,15 @@
                 } catch {
                     model.problem = "The demo recipes couldn’t be made."
                 }
+                // `-link <address>` opens a shared recipe or an invitation, which the simulator leaves to Safari.
+                if let link = UserDefaults.standard.string(forKey: "link").flatMap(URL.init) { model.open(link) }
             }
         }
 
         private static func fill(_ library: Library, photos: URL?) async throws {
-            let first = UUID(uuidString: "0c0a11c0-0000-4000-8000-000000000001") ?? UUID()
-            guard library.recipe(first) == nil else { return }
+            guard !UserDefaults.standard.bool(forKey: "demoFilled") else { return }
+            UserDefaults.standard.set(true, forKey: "demoFilled")
+            let first = UUID()
             for dish in dishes.reversed() {
                 let id = dish.title == "Arroz con pollo" ? first : UUID()
                 var content = dish
@@ -221,8 +224,24 @@
                     try library.saveRecipe(id, content, reason: "Mamá said more")
                 }
                 try await cook(content, id: id, in: library, photos: photos)
+                // `-week YES` plans a few of them, with something on the list.
+                if UserDefaults.standard.bool(forKey: "week"), let day = week[dish.title],
+                    let recipe = library.recipe(id)
+                {
+                    let plan = try library.plan(recipe: recipe, on: Day().adding(day))
+                    if day == 0 {
+                        try library.addGroceries(library.groceries(for: recipe, planID: plan))
+                        try library.markPlansShopped([plan])
+                    }
+                }
+            }
+            if UserDefaults.standard.bool(forKey: "week") {
+                try library.plan(title: "Leftovers", on: Day().adding(1))
+                try library.addGroceries(Grocery.typed("3 onions, paper towels, milk, coffee"))
             }
         }
+
+        private static let week = ["Arroz con pollo": 0, "Chili con frijoles": 2, "Tacos de papa": 4]
 
         private static func cook(_ dish: RecipeContent, id: UUID, in library: Library, photos: URL?) async throws {
             let (days, photo, note) = meals[dish.title] ?? ([], nil, "")

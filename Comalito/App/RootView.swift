@@ -11,15 +11,34 @@ struct RootView: View {
         TabView(selection: $model.section) {
             Tab("Recipes", systemImage: "book", value: .recipes) { RecipesView() }
             Tab("Meals", systemImage: "calendar", value: .meals) { MealsView() }
+            Tab("Groceries", systemImage: "cart", value: .groceries) { GroceriesView() }
             Tab("Friends", systemImage: "person.2", value: .friends) { FriendsView() }
             Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) { SearchView() }
         }
         .tint(Color.ink)
         .fullScreenCover(item: $model.talk) { talk in TalkFlow(start: talk) }
         .fullScreenCover(item: $model.cooking) { CookView(cooking: $0) }
-        .sheet(isPresented: $model.isImporting) { ImportMemoView() }
+        .sheet(item: $model.adding) { way in
+            switch way {
+            case .link: LinkView()
+            case .photos: PhotosView()
+            case .memo: ImportMemoView()
+            }
+        }
         .sheet(item: $model.linkedRecipe) { link in
             NavigationStack { LinkedRecipeView(id: link.id) }.presentsMessages()
+        }
+        .sheet(item: $model.kitchen) { KitchenSheet(step: $0) }
+        .alert(
+            "You’re no longer in \(model.session.sync?.removedFrom ?? "")",
+            isPresented: Binding(
+                get: { model.session.sync?.removedFrom != nil },
+                set: { if !$0 { model.session.sync?.removedFrom = nil } }
+            )
+        ) {
+            Button("OK") {}
+        } message: {
+            Text("You have your own copy of every recipe, the week and the groceries.")
         }
         .presentsMessages(isRoot: true)
         .onOpenURL { model.open($0) }
@@ -29,6 +48,7 @@ struct RootView: View {
         .task {
             await model.library.recoverRecordings()
             model.session.resume()
+            await model.takeInbox()
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -36,6 +56,7 @@ struct RootView: View {
                 model.session.sync?.schedule()
                 model.session.memos.resumePaused()
                 model.work.becameActive()
+                Task { await model.takeInbox() }
                 // The recording on screen finished while the app was closed.
                 if let memo = model.openMemo { Notices.clear(memo) }
             case .background: model.work.enterBackground()
@@ -58,11 +79,7 @@ private struct TalkBar: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let timer = timers.next {
-                CookingBar(timer: timer)
-            } else if let timer = timers.nextPaused {
-                CookingBar(timer: timer)
-            }
+            RunningTimer()
             if timers.next == nil, !recipes.isEmpty {
                 // On first run the whole comal is the Talk button.
                 Button {
@@ -76,6 +93,13 @@ private struct TalkBar: View {
         .padding(.horizontal, 21)
         .padding(.bottom, 8)
     }
+}
+
+/// The timer that ends first, or a paused one.
+struct RunningTimer: View {
+    @Environment(CookTimers.self) private var timers
+
+    var body: some View { if let timer = timers.next ?? timers.nextPaused { CookingBar(timer: timer) } }
 }
 
 /// Back to the step a timer belongs to.

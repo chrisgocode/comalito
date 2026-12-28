@@ -26,10 +26,9 @@ import SwiftData
         }
         // One schema object for every library, because SwiftData traps when the same models are registered twice.
         container = try ModelContainer(
-            for: Self.schema,
-            migrationPlan: StoreMigrations.self,
+            for: Store.schema,
             configurations: ModelConfiguration(
-                schema: Self.schema,
+                schema: Store.schema,
                 url: folder.appending(path: "library.store"),
                 cloudKitDatabase: .none
             )
@@ -37,22 +36,39 @@ import SwiftData
         container.mainContext.autosaveEnabled = false
     }
 
-    private static let schema = Schema(versionedSchema: StoreV1.self)
-
     // MARK: - Recipes
 
     /// Saves an edit, or a new recipe when `id` is new. Returns the new version's ID, or nothing if it changed nothing.
+    ///
+    /// `start` is the version an editor began with. If somebody else's change arrived since, both are put together.
     @discardableResult
     public func saveRecipe(
         _ id: UUID,
         _ content: RecipeContent,
         reason: String? = nil,
+        editedFrom start: UUID? = nil,
         forkedFrom source: ForkSource? = nil,
-        memo: UUID? = nil
+        memo: UUID? = nil,
+        goesHome: Bool = true
     ) throws -> UUID? {
-        let content = content.tidied()
+        var content = content.tidied()
         let now = Date.now
         let existing = recipe(id)
+        // It left this phone while it was being edited, so the edit is this person's own recipe.
+        if let existing, !existing.isMine, existing.deletedAt != nil {
+            return try saveRecipe(UUID(), content, reason: reason, goesHome: false)
+        }
+        var questions: [RecipeMerge.Question] = []
+        if let existing, let start, start != existing.versionID, let base = version(start) {
+            let merge = RecipeMerge(base: base.content, mine: content, theirs: existing.content)
+            (content, questions) = (merge.content.tidied(), merge.questions)
+        }
+        if let existing, !existing.isReadOnly, !questions.isEmpty {
+            // The new answers replace older ones about the same lines.
+            existing.questions =
+                existing.questions.filter { old in !questions.contains { $0.id == old.id } } + questions
+            if existing.content == content { try commit() }
+        }
         if let existing, existing.isReadOnly || existing.content == content { return nil }
 
         let version = VersionRecord(
@@ -63,6 +79,7 @@ import SwiftData
             reason: reason?.trimmed(to: 500).nonEmpty,
             createdAt: now
         )
+        if existing?.isMine == false { version.authorID = me }
         context.insert(version)
         let record: RecipeRecord
         if let existing {
@@ -79,6 +96,7 @@ import SwiftData
             context.insert(record)
         }
         queue(save: version, of: record)
+        if existing == nil, goesHome, household?.takesNewRecipes == true { putAtHome(record, true) }
         try commit()
         return version.id
     }
@@ -98,8 +116,9 @@ import SwiftData
 
     /// Hides it now and erases it after 30 days. Its meals stay.
     public func deleteRecipe(_ id: UUID) throws {
-        guard let recipe = recipe(id), recipe.deletedAt == nil else { return }
+        guard let recipe = recipe(id), recipe.deletedAt == nil, recipe.isMine else { return }
         recipe.deletedAt = .now
+        recipe.isAtHome = false
         recipe.publicationState = nil
         recipe.liveVersionID = nil
         recipe.livePhotoID = nil
@@ -117,6 +136,7 @@ import SwiftData
     /// For sorting by last opened. Not synced, so it isn't worth a version.
     public func markOpened(_ id: UUID) throws {
         recipe(id)?.openedAt = .now
+        recipe(id)?.isNewAtHome = false
         try context.save()
     }
 
@@ -151,9 +171,17 @@ import SwiftData
     /// Every change to ingredients and steps with its reason, newest first.
     public func changes(in recipe: RecipeRecord) -> [DatedChange] {
         let history = history(of: recipe)
+        let isShared = recipe.isAtHome || !recipe.isMine || history.contains { $0.authorID != nil }
         return zip(history, history.dropFirst()).flatMap { newer, older in
-            RecipeChange.between(older.content, newer.content).map {
-                DatedChange(versionID: newer.id, change: $0, reason: newer.reason, date: newer.createdAt)
+            let author = isShared ? author(of: newer, in: recipe) : nil
+            return RecipeChange.between(older.content, newer.content).map {
+                DatedChange(
+                    versionID: newer.id,
+                    change: $0,
+                    reason: newer.reason,
+                    date: newer.createdAt,
+                    author: author
+                )
             }
         }
     }
@@ -170,6 +198,8 @@ import SwiftData
         public var photoID: UUID?
         public var crop: PhotoCrop?
         public var rim: Rim
+        /// The others at home don't see it.
+        public var isHiddenAtHome = false
 
         public init(
             recipeID: UUID? = nil,
@@ -202,6 +232,7 @@ import SwiftData
                 crop: meal.crop,
                 rim: meal.rim
             )
+            isHiddenAtHome = meal.isHiddenAtHome
         }
     }
 
@@ -211,7 +242,8 @@ import SwiftData
         _ entry: MealEntry,
         nextTime: (content: RecipeContent, reason: String?)? = nil
     ) throws {
-        let meal = meal(id) ?? MealRecord(id: id)
+        let existing = meal(id)
+        let meal = existing ?? MealRecord(id: id)
         guard meal.schema <= SyncSchema.current else { return }
         let linked = entry.recipeID.flatMap { recipe($0) }
         meal.recipeID = entry.recipeID
@@ -224,10 +256,13 @@ import SwiftData
         meal.photoID = entry.photoID
         meal.crop = entry.crop
         meal.rim = entry.rim
+        meal.isHiddenAtHome = entry.isHiddenAtHome
+        if entry.isHiddenAtHome { meal.schema = max(meal.schema, 3) }
         // Always later than what it replaces, even if the clock was set back.
         meal.updatedAt = max(.now, meal.updatedAt.addingTimeInterval(0.001))
         context.insert(meal)
         queue(save: meal)
+        if existing == nil { markCooked(meal) }
         if let nextTime, let linked {
             // Commits the meal too.
             if try saveRecipe(linked.id, nextTime.content, reason: nextTime.reason) != nil { return }
@@ -238,6 +273,7 @@ import SwiftData
     public func deleteMeal(_ id: UUID) throws {
         guard let meal = meal(id), meal.deletedAt == nil else { return }
         meal.deletedAt = .now
+        unmarkCooked(meal)
         let change = Wire.DeleteMeal(id: UUID(), mealId: id)
         queue(change, id: change.id, recordID: id, isRecipe: false)
         try commit()
@@ -271,10 +307,58 @@ import SwiftData
 
     public func memoURL(_ id: UUID) -> URL { folder.appending(path: "memos/\(id.uuidString.lowercased()).m4a") }
 
+    /// The photos a recipe is read from, in order.
+    public func photoURLs(ofMemo id: UUID) -> [URL] {
+        (0..<Self.photosPerMemo).map { memoPhotoURL(id, $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    public static let photosPerMemo = 6
+
+    private func memoPhotoURL(_ id: UUID, _ index: Int) -> URL {
+        folder.appending(path: "memos/\(id.uuidString.lowercased())-\(index).jpg")
+    }
+
+    private func stillURL(_ id: UUID, _ index: Int) -> URL {
+        folder.appending(path: "memos/\(id.uuidString.lowercased())-still-\(index).jpg")
+    }
+
+    /// Pictures from a video, in order. Kept only until the recipe is saved.
+    public func stills(ofMemo id: UUID) -> [Data] {
+        (0..<Stills.most).compactMap { try? Data(contentsOf: stillURL(id, $0)) }
+    }
+
+    func keepStills(_ stills: [Data], ofMemo id: UUID) throws {
+        eraseStills(ofMemo: id)
+        for (index, still) in stills.prefix(Stills.most).enumerated() {
+            try still.write(to: stillURL(id, index), options: .atomic)
+        }
+    }
+
+    private func eraseStills(ofMemo id: UUID) {
+        for index in 0..<Stills.most { try? FileManager.default.removeItem(at: stillURL(id, index)) }
+    }
+
+    /// Starts a recipe from a page, from photos or from words. `photos` are JPEG or HEIC files.
+    public func addMemo(_ id: UUID, from source: RecipeSource, photos: [Data] = []) throws {
+        for (index, photo) in photos.prefix(Self.photosPerMemo).enumerated() {
+            try photo.write(to: memoPhotoURL(id, index), options: .atomic)
+        }
+        let memo = MemoRecord(id: id, duration: 0)
+        memo.draft = .unwritten(recordingName: nil, source: source)
+        context.insert(memo)
+        try context.save()
+    }
+
     /// Registers a recording that is already at `memoURL(id)`. `name` is what someone called its file.
-    public func addMemo(_ id: UUID, duration: TimeInterval, name: String? = nil) throws {
+    public func addMemo(
+        _ id: UUID,
+        duration: TimeInterval,
+        name: String? = nil,
+        source: RecipeSource? = nil
+    ) throws {
         let memo = MemoRecord(id: id, duration: duration)
-        memo.draft = .unwritten(recordingName: name.flatMap(DishName.fromFile))
+        memo.draft = .unwritten(recordingName: name.flatMap(DishName.fromFile), source: source)
         context.insert(memo)
         try context.save()
     }
@@ -319,9 +403,12 @@ import SwiftData
         if let memo = memo(id) {
             memo.stage = .reviewed
             memo.recipeID = recipeID
-            memo.draft = RecipeDraft(content: content, flags: openFlags)
+            var checked = RecipeDraft(content: content, flags: openFlags)
+            checked.source = memo.draft?.source
+            memo.draft = checked
         }
         if try saveRecipe(recipeID, content, memo: id) == nil { try commit() }
+        eraseStills(ofMemo: id)
         return recipeID
     }
 
@@ -332,7 +419,8 @@ import SwiftData
             recipe.memoID = nil
         }
         try context.save()
-        try? FileManager.default.removeItem(at: memoURL(id))
+        for file in [memoURL(id)] + photoURLs(ofMemo: id) { try? FileManager.default.removeItem(at: file) }
+        eraseStills(ofMemo: id)
     }
 
     // MARK: - Outbox
@@ -363,7 +451,7 @@ import SwiftData
         queue(change, id: change.id, recordID: recipeID, isRecipe: true)
     }
 
-    private func queue(save meal: MealRecord) {
+    func queue(save meal: MealRecord) {
         let change = Wire.SaveMeal(
             id: UUID(),
             mealId: meal.id,
@@ -377,14 +465,15 @@ import SwiftData
                 stars: meal.stars,
                 note: meal.note,
                 crop: meal.crop,
-                rim: meal.rim
+                rim: meal.rim,
+                hidden: meal.isHiddenAtHome ? true : nil
             ),
             updatedAt: meal.updatedAt.milliseconds
         )
         queue(change, id: change.id, recordID: meal.id, isRecipe: false)
     }
 
-    private func queue(_ change: some Encodable, id: UUID, recordID: UUID, isRecipe: Bool) {
+    func queue(_ change: some Encodable, id: UUID, recordID: UUID, isRecipe: Bool) {
         guard accountID != nil else { return }
         var last = FetchDescriptor<OutboxRecord>(sortBy: [SortDescriptor(\.order, order: .reverse)])
         last.fetchLimit = 1
@@ -397,14 +486,16 @@ import SwiftData
     /// Queues every record. The server skips what it already has, so this repairs anything it is missing.
     func queueEverything() throws {
         for change in fetch(FetchDescriptor<OutboxRecord>()) { context.delete(change) }
-        for recipe in fetch(FetchDescriptor<RecipeRecord>()) where !recipe.isReadOnly {
+        for recipe in fetch(FetchDescriptor<RecipeRecord>()) where !recipe.isReadOnly && recipe.isMine {
             for version in history(of: recipe).reversed() { queue(save: version, of: recipe) }
             if recipe.deletedAt != nil { queueCommand(.delete, recipe.id) }
+            if recipe.isAtHome { putAtHome(recipe, true) }
         }
         for meal in fetch(FetchDescriptor<MealRecord>())
         where meal.schema <= SyncSchema.current && meal.deletedAt == nil {
             queue(save: meal)
         }
+        queueKitchen()
         try commit()
     }
 
@@ -413,6 +504,8 @@ import SwiftData
     /// Moves everything from another library into this one, files included, then empties it.
     /// Used for recipes made before signing in, and to keep recipes on the phone after deleting an account.
     public func absorb(_ other: Library) throws {
+        // What others at home own can't come along under its own ID, so this makes copies first.
+        try other.keepCopiesOfOthers()
         let files = FileManager.default
         for name in ["photos", "memos"] {
             let source = other.folder.appending(path: name)
@@ -432,6 +525,8 @@ import SwiftData
                 createdAt: old.createdAt
             )
             copy.schema = old.schema
+            copy.authorID = old.authorID
+            copy.authorName = old.authorName
             context.insert(copy)
         }
         for old in other.fetch(FetchDescriptor<RecipeRecord>()) where recipe(old.id) == nil && old.deletedAt == nil {
@@ -480,6 +575,7 @@ import SwiftData
             copy.recipeID = old.recipeID
             context.insert(copy)
         }
+        absorbKitchen(of: other)
         try commit()
         try other.erase()
     }
@@ -491,6 +587,11 @@ import SwiftData
         try context.delete(model: MealRecord.self)
         try context.delete(model: PhotoRecord.self)
         try context.delete(model: MemoRecord.self)
+        try context.delete(model: GroceryRecord.self)
+        try context.delete(model: PlanRecord.self)
+        try context.delete(model: HouseholdRecord.self)
+        try context.delete(model: PersonRecord.self)
+        try context.delete(model: PlateRecord.self)
         try context.delete(model: OutboxRecord.self)
         try context.delete(model: SyncRecord.self)
         try context.save()
@@ -536,13 +637,17 @@ extension Library {
     /// Finishes what deleting promised: after 30 days the recipe and its versions are gone from this phone too.
     func eraseOldDeletions(now: Date = .now) throws {
         let cutoff = now.addingTimeInterval(-30 * 86_400)
-        let old = fetch(FetchDescriptor<RecipeRecord>(predicate: #Predicate { $0.deletedAt != nil }))
-            .filter { ($0.deletedAt ?? now) < cutoff }
+        // Also what somebody took out of the cookbook, once there was time to keep a copy.
+        let old = fetch(
+            FetchDescriptor<RecipeRecord>(predicate: #Predicate { $0.deletedAt != nil || $0.leftHomeAt != nil })
+        )
+        .filter { ($0.deletedAt ?? $0.leftHomeAt ?? now) < cutoff }
         for recipe in old {
             let id = recipe.id
             try context.delete(model: VersionRecord.self, where: #Predicate { $0.recipeID == id })
             context.delete(recipe)
         }
+        eraseOldEntries(before: cutoff)
         try context.save()
     }
 }

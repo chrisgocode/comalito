@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { Env } from '../src/env'
 import { runJob } from '../src/jobs'
-import { env, finishCheck, id, Phone, request, saveRecipe } from './client'
+import { env, finishCheck, id, Phone, request, saveGrocery, saveRecipe } from './client'
 
 type PublicRecipe = {
   recipeId: string
@@ -99,6 +99,17 @@ describe('publishing', () => {
     const theirs = saveRecipe()
     await nameless.push(theirs)
     expect((await rosa.requestPublish(theirs)).status).toBe(409)
+  })
+})
+
+describe('a recipe saved from a page', () => {
+  it('stays private, since it is somebody else’s', async () => {
+    const rosa = await Phone.withProfile('Rosa')
+    const saved = saveRecipe({ link: 'https://www.example.com/fajitas' })
+    await rosa.push(saved)
+    const reply = await rosa.requestPublish(saved)
+    expect(reply.status).toBe(403)
+    expect(await isPublic(saved.recipeId)).toBe(false)
   })
 })
 
@@ -228,6 +239,7 @@ describe('deleting an account', () => {
     const [ana, beto] = [await Phone.withProfile('Ana'), await Phone.withProfile('Beto')]
     const original = saveRecipe()
     const photoId = await ana.addPhoto()
+    await ana.push(saveGrocery())
     await ana.publish(original, photoId)
     const copy = saveRecipe({
       forkedFrom: { recipeId: original.recipeId, versionId: original.version.id },
