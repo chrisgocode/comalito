@@ -74,7 +74,8 @@ const PHOTO_LIMIT = 0.35
 
 export async function checkPhoto(env: Env, jpeg: ArrayBuffer): Promise<Refusal | null> {
   if (!env.AI) return skipLocally(env)
-  const context = 'A photo someone wants to show beside their recipe in a family recipe app.'
+  const context =
+    'A photo of something somebody cooked, which they want to show in a family recipe app.'
   const answers = await askAboutPhoto(env.AI, jpeg, context, PHOTO_QUESTIONS)
   return Object.values(answers).some((chance) => chance >= PHOTO_LIMIT) ? 'unsafe_photo' : null
 }

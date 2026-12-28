@@ -110,6 +110,43 @@ func arroz(_ title: String = "Arroz con pollo", garlic: String = "4") -> RecipeC
         #expect(library.recipe(id)?.content.ingredients.first?.amount == "6")
     }
 
+    private func serverMeal(_ meal: MealRecord, state: String) throws -> Wire.PullReply {
+        let json = """
+            {"epoch":"1","cursor":9,"more":false,"items":[
+              {"kind":"meal","id":"\(meal.id)","photoId":null,"schema":4,"updatedAt":\(meal.updatedAt.milliseconds),
+               "deletedAt":null,"shareState":"\(state)","refusal":null,
+               "content":{"title":"\(meal.title)","cookedAt":\(meal.cookedAt.milliseconds),"note":"\(meal.note)",
+                          "rim":"steel","audience":"followers","caption":"\(meal.caption)"}}]}
+            """
+        return try JSONDecoder().decode(Wire.PullReply.self, from: Data(json.utf8))
+    }
+
+    @Test func `a shared meal is checked again only when others would see something else`() throws {
+        let library = try temporaryLibrary()
+        let id = UUID()
+        var entry = Library.MealEntry(title: "Tacos", audience: .followers, caption: "For the whole block")
+        try library.saveMeal(id, entry)
+        let meal = try #require(library.meal(id))
+        #expect(meal.sharing == .checking && library.isWaitingForMealChecks)
+        for change in library.nextBatch().ids { try library.record([.init(id: change, status: .applied, code: nil)]) }
+        try library.apply(serverMeal(meal, state: "followers"))
+        #expect(meal.sharing == .followers && !library.isWaitingForMealChecks)
+
+        entry = Library.MealEntry(meal)
+        entry.note = "Too much salt"
+        try library.saveMeal(id, entry)
+        #expect(meal.sharing == .followers)
+        entry.caption = "For everyone"
+        try library.saveMeal(id, entry)
+        #expect(meal.sharing == .checking)
+
+        // Deleting the account keeps it on this phone. Another account doesn't show it to anybody by itself.
+        let next = try temporaryLibrary(account: nil)
+        try next.absorb(library)
+        #expect(next.meal(id)?.sharing == .onlyMe)
+        #expect(next.meal(id)?.caption == "For everyone")
+    }
+
     @Test func `recipes made before signing in move over with their files and are sent`() throws {
         let local = try temporaryLibrary(account: nil)
         let account = try temporaryLibrary()

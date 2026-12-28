@@ -8,6 +8,7 @@ import { draftRoutes } from './routes/draft'
 import { householdRoutes, invitationRoutes } from './routes/household'
 import { peopleRoutes } from './routes/people'
 import { photoRoutes } from './routes/photos'
+import { postRoutes } from './routes/posts'
 import { publicRoutes, publishRoutes } from './routes/publishing'
 import { syncRoutes } from './routes/sync'
 import { webRoutes } from './routes/web'
@@ -68,6 +69,7 @@ members.route('/photos', photoRoutes)
 members.route('/recipes', publishRoutes)
 members.route('/draft', draftRoutes)
 members.route('/household', householdRoutes)
+members.route('/posts', postRoutes)
 members.route('/', peopleRoutes)
 app.route('/v1', members)
 

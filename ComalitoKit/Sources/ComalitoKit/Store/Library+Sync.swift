@@ -234,6 +234,10 @@ extension Library {
         record.crop = content.crop
         record.rim = content.rim
         record.isHiddenAtHome = content.hidden == true
+        record.audience = content.audience.flatMap(MealAudience.init)
+        record.caption = content.caption ?? ""
+        record.shareState = item.shareState
+        record.shareRefusal = item.refusal
     }
 
     private func apply(_ item: Wire.Photo) {
@@ -263,6 +267,9 @@ extension Library {
         }
         try context.save()
     }
+
+    /// Meals that followers don't see yet because the server is still checking them.
+    var isWaitingForMealChecks: Bool { fetch(MealRecord.forFollowers).contains { $0.sharing == .checking } }
 
     // MARK: - Photos
 

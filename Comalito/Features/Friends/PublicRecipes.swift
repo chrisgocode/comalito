@@ -20,14 +20,30 @@ extension AppModel {
     }
 
     func makeItMine(_ recipe: PublicRecipe) {
-        signedIn(for: .makeItMine) { [self] in
-            let id = UUID()
-            let source = Library.ForkSource(
-                recipeID: recipe.recipeId,
-                versionID: recipe.versionId,
-                name: recipe.author.name
-            )
-            save { try library.saveRecipe(id, recipe.content, forkedFrom: source) }
+        signedIn(for: .makeItMine) { [self] in _ = save { try copy(recipe) } }
+    }
+
+    @discardableResult
+    func copy(_ recipe: PublicRecipe) throws -> RecipeRecord? {
+        let id = UUID()
+        let source = Library.ForkSource(
+            recipeID: recipe.recipeId,
+            versionID: recipe.versionId,
+            name: recipe.author.name
+        )
+        try library.saveRecipe(id, recipe.content, forkedFrom: source)
+        return library.recipe(id)
+    }
+
+    /// Returns whether it worked. What they shared is gone from the home page at once.
+    func block(_ person: UUID) async -> Bool {
+        do {
+            try await session.api.setBlocked(person, true)
+            await feed?.refresh()
+            return true
+        } catch {
+            problem = "That didn’t work. Check your connection and try again."
+            return false
         }
     }
 
@@ -54,7 +70,7 @@ struct PublicPlate: View {
     }
 }
 
-/// A friend's recipe in Friends or on a profile.
+/// Somebody's recipe on their profile.
 struct PublicRecipeRow: View {
     var recipe: PublicRecipe
     var mine: RecipeRecord?

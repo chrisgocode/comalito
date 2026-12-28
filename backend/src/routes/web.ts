@@ -175,7 +175,7 @@ webRoutes.get('/support', pageHeaders, (c) =>
     page(
       'Comal support',
       html`<h1>Support</h1>
-        <p>Something wrong, or a recipe that shouldn’t be public? You can report a recipe or a person from the ⋯ menu in the app.</p>
+        <p>Something wrong, or a recipe that shouldn’t be public? You can report a recipe, a meal, a reply or a person in the app.</p>
         ${contact(c)}
         <h2>Delete your account</h2>
         <p>In the app, open Recipes, tap the person at the top, then Settings, then Delete account. Recipes on your iPhone stay there.</p>`,
@@ -194,11 +194,13 @@ webRoutes.get('/privacy', pageHeaders, (c) =>
         <p>It is the same for a recipe you save from a photo, a video or a web page: your iPhone opens the page and reads the words itself. Only the words are sent, and only if you let Comal’s server write your recipes. If a page says its recipe is on another website or in the cook’s profile, your iPhone looks there too. If the recipe is only told in the page’s video, your iPhone watches it and then deletes it. Those websites see a visit from your iPhone, as in any browser.</p>
         <p>We never see your photos or a whole video. But some videos don’t tell their recipe at all. Then Comal asks whether its server may work it out from pictures. If you agree, up to 32 small pictures from the video are sent with its words, the same language model looks at them, and we don’t store them. After that Comal does the same for other videos without a recipe, until you change it in Settings.</p>
         <h2>If you sign in</h2>
-        <p>We store an ID from Apple, the name and handle you choose, your recipes and their earlier versions, your meals and photos, the meals you plan and your groceries, and who you follow or block. Only you can see your meals, plans and groceries, unless you share a kitchen. This is so your recipes can be on all your devices.</p>
+        <p>We store an ID from Apple, the name and handle you choose, your recipes and their earlier versions, your meals and photos, the meals you plan and your groceries, who you follow or block, and what you like and reply. Only you can see your meals, plans and groceries, unless you share a kitchen or choose to show a meal to others. This is so your recipes can be on all your devices.</p>
         <h2>If you share a kitchen</h2>
-        <p>The people in your household see your planned meals and groceries, the recipes you put in the cookbook and who changed them, and what you are called at home. They also see the photo and the day of meals you cook from that cookbook, and you can switch that off. They never see your other recipes, your stars, your meal notes or your recordings. When you leave, everyone keeps their own copy of the cookbook, and nobody sees your meals any more.</p>
+        <p>The people in your household see your planned meals and groceries, the recipes you put in the cookbook and who changed them, and what you are called at home. They also see the photo, the day and what you wrote under meals you show them, and those you cook from that cookbook unless you switch that off. They never see your other recipes, your stars, your meal notes or your recordings. When you leave, everyone keeps their own copy of the cookbook, and nobody sees your meals any more.</p>
         <h2>What you publish</h2>
         <p>Anyone can see a recipe you publish, with your name and handle. It is checked automatically first. You can make it private again at any time. People who already made it theirs keep their copy.</p>
+        <h2>Meals, likes and replies</h2>
+        <p>For each meal you choose who sees it: only you, your household, or people who follow you. Anyone with an account can follow you, and you can see who does and block them. Others get the photo, the dish, the time and what you wrote for them, never your stars or notes. Before followers see it, and before anyone outside your household can read a reply, it is checked automatically. Your name is shown on your likes and replies.</p>
         <h2>Who handles it</h2>
         <p>Cloudflare stores the data and runs the automatic check for us. There are no ads, no trackers, and nothing is sold.</p>
         <h2>Deleting it</h2>

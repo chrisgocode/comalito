@@ -12,6 +12,7 @@ export type Env = Omit<CloudflareBindings, 'AI' | 'ENVIRONMENT' | 'SYNC_EPOCH'> 
 
 export type Job =
   | { type: 'check'; recipeId: string; pendingId: string }
+  | { type: 'check-meal'; mealId: string; checkId: string }
   | { type: 'delete-account'; userId: string }
 
 export type AppEnv = {

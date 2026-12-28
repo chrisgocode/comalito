@@ -9,7 +9,7 @@ A recipe is a comal. Each time you cook it, you leave a plate on it. The same ir
 4. **One name per action**, everywhere (see Words).
 5. Circles are comals, plates and round controls. People are names, not avatars.
 
-Drawn screens: [cookbook](design/1-cookbook.jpg), [talking](design/2-talking.jpg), [cooking](design/3-cooking.jpg), [meals and publishing](design/4-meals-and-publishing.jpg), [friends](design/5-friends.jpg)
+Drawn screens: [cookbook](design/1-cookbook.jpg), [talking](design/2-talking.jpg), [cooking](design/3-cooking.jpg), [meals and publishing](design/4-meals-and-publishing.jpg), [friends](design/5-friends.jpg), before Home replaced it. Home as built: [home](design/6-home.jpg)
 
 ## Colour
 
@@ -20,6 +20,7 @@ Drawn screens: [cookbook](design/1-cookbook.jpg), [talking](design/2-talking.jpg
 | `secondary` | #535C59 | #B7BDB6 | Supporting text, struck value, older spoken words |
 | `fill` | #E4E6E3 | #434542 | Fields, stepper, secondary buttons, status box |
 | `line` | #D0D5CF | #4A4D49 | 0.5 pt, in forms and menus only |
+| `band` | #D6DDD8 | #1B1C1A | Between posts. Nowhere else |
 | `iron` | #17191B | #0E0F0F | Comal. Dark in both appearances |
 | `lip` | #4A5255 | #676C67 | Comal rim |
 | `onIron` / `ironControl` | #F0F3F1 / #33393C | same | Text and secondary button on iron |
@@ -52,10 +53,12 @@ SF Pro. **E** = `.fontWidth(.expanded)` semibold. **S** = standard width.
 | Screen title, message heading | E | 31 / 40, 31 / 36 | largeTitle |
 | Cook ingredients | S regular, amount E 27 | 30 / 38 | title |
 | Live transcript | S regular, newest words medium | 25 / 33 | title2 |
-| Dish name: draft, Friends | E | 24 / 31, 24 / 28 | title2 |
+| Dish name: post | E | 26 / 31 | title2 |
+| Dish name: draft, opened post | E | 24 / 31 | title2 |
 | Dish name: list | E | 21 / 25 | title3 |
 | Section heading | S semibold | 21 / 26 | title3 |
 | Writing lines | S regular, amount E | 19 / 24 | body |
+| Post line, replies | S regular | 17 / 24 | body |
 | Body, amounts, buttons | S; amounts E; primary button 18 semibold | 17 / 22 | body |
 | Supporting | S regular | 15 / 20 | subheadline |
 
@@ -76,7 +79,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 - **28 pt and up:** old value in `secondary`, struck by an `ink` bar 0.11 thick, overhanging 0.16, `ground` outline 0.045, falling left to right at 27° (8° over three characters). A rising bar hides 2, 4 and 7. Gap 0.3. New value on `masa`, padding 0.03 / 0.22, corner 0.16.
 - **Under 28 pt:** the new value on `masa` only. Beneath the ingredient: "Was 4. Mamá said more, 3 May".
 - Added: patch and the word "added". Removed: struck value and "removed".
-- 72 Writing, Why, Change for next time · 44–46 draft, Friends · 28 Changes · 19 ingredient rows.
+- 72 Writing, Why, Change for next time · 44–46 draft · 28 Changes · 19 ingredient rows.
 - Never in cook mode, in the Recipes list, or while servings are scaled. Marking never reorders ingredients.
 
 **FlameRing** `(.voice(level) | .low | .timer(remaining) | .off)`. Flat tongues, two fills, iron drawn over their feet.
@@ -91,7 +94,7 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 
 **StatusBox** `(icon, title, text, actions)`. `fill`, corner 14. Publishing states and offline. Its buttons are `ground`, since a grey one would disappear.
 
-**Bars.** Liquid Glass on toolbars, tab bar, search and the timer bar only. Titles `.inlineLarge`. Tabs: Recipes, Meals, Groceries, Friends, `Tab(role: .search)`. Above the tab bar on Recipes, Meals and Friends sits one action, Talk. A running timer replaces it: "Arroz con pollo, step 4", then the time; tap to return. A finished one says Done, with Stop. A paused one is `ink`, not blue, has Stop too, and waits above Talk instead of replacing it. It is a `safeAreaBar` on each tab's first screen, since `tabViewBottomAccessory` can't be hidden on the screens below. On Groceries a field, "Add something", is in Talk's place, with any timer above it. Not on Search, where the keyboard needs the room, nor on first run. Recipe, edit and cook screens hide the tab bar.
+**Bars.** Liquid Glass on toolbars, tab bar, search and the timer bar only. Titles `.inlineLarge`. Tabs: Home, Recipes, Meals, Groceries, `Tab(role: .search)`. Above the tab bar on Home, Recipes and Meals sits one action, Talk. On Home it shrinks to a round button above Search while somebody reads on, and comes back when they scroll up or reach the end. Photos pass under Home's bars all the time, so `ground` covers the title's area and fades in at the bottom, instead of the system's haze, which turns grey or white with each photo. A running timer replaces it: "Arroz con pollo, step 4", then the time; tap to return. A finished one says Done, with Stop. A paused one is `ink`, not blue, has Stop too, and waits above Talk instead of replacing it. It is a `safeAreaBar` on each tab's first screen, since `tabViewBottomAccessory` can't be hidden on the screens below. On Groceries a field, "Add something", is in Talk's place, with any timer above it. Not on Search, where the keyboard needs the room, nor on first run. Recipe, edit and cook screens hide the tab bar.
 
 ## Screens
 
@@ -104,9 +107,22 @@ Margin 20, toolbar margin 16. Amount column 96, gap 14. Rows 40, or 44 when tapp
 
 **First run.** The whole comal is the Talk button. It moves to the bottom of the screen and lights. Link, Photos, Import memo and Type sit below because the + menu is easy to miss on an empty screen.
 
+**Home.** The app opens here, except for someone new who has nothing saved and no account: they start on Recipes, where the whole screen is Talk.
+- *Header:* Add a meal and You. Then one row for today's planned dish, "Tonight, Mamá cooks", gone once it is cooked.
+- *A post* is always the same four things: who and what happened, a round picture 330 across, the dish with one line about it, then Like and replies. A meal is its plate, a recipe is its comal. What happened is "cooked this", "cooked your recipe", "shared a recipe" or "shared a recipe based on yours".
+- *A band* 10 high, edge to edge, ends every post. No cards, no lines inside a post, no replies in the list. That is what makes the beginning and the end obvious.
+- Only what can be done to the post is on it. Make it mine and Plan it are on the opened post.
+- Newest first, and it ends: "You’re caught up".
+- Your own post says when followers can't see it yet, and why.
+
+**Opened post.** The dish small beside its words, then Make it mine, Plan it and a heart. If it is yours already: Open the recipe. Without a recipe: Like, alone. Who likes it is one sentence: "You, Dani Ruiz and 2 others like this".
+- *Replies:* name and time on one line, the words under it. A thin line between conversations, answers indented beside a 3 pt rule, one level only. The bubble answers that person, and what they said stays in sight above the keyboard.
+- *The field* is docked. Its round button is a camera until something is written: reply with your plate.
+- Hold a reply to remove, report or block. The author of the post can remove any reply on it.
+
 **Recipes.** Six rows. Unfinished recordings wait above them. One being written shows a small burner and what is happening: "Writing, 6 lines so far". Sort: last opened, most cooked, name. + holds From a link, From photos or video, Import memo and Type.
 
-**Search.** Name, person, ingredient, notes, meal notes, and friends' recipes. A match outside the name is quoted under it.
+**Search.** Name, person, ingredient, notes, meal notes, and recipes of people you follow. A match outside the name is quoted under it.
 
 **Recipe.** Pile, "Cooked 7 times" (opens those meals), name, HearButton, publishing state if any, servings, ingredients, steps with durations as text, notes, Changes. Never cooked: no comal, the name moves to the top. Without steps, Start cooking becomes Add a meal. While the pile scrolls under the bar, plain `ground` stays behind the clock and battery.
 
@@ -170,7 +186,10 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 - *Other servings:* "Serves 12" under the step number, whenever the amounts differ from the written ones. A timer remembers them.
 - The last step says "Finish" and opens Add a meal.
 
-**Add a meal.** Nothing is required: a photo alone is saved as Breakfast, Lunch or Dinner, by the time. Photo cropped for you; Adjust opens the crop. "Change for next time" opens in place: ingredient, new amount, why. One Save does both. Stars are outlined until given. Closing asks "Discard your changes?" once something was entered.
+**Add a meal.** Nothing is required: a photo alone is saved as Breakfast, Lunch or Dinner, by the time. Photo cropped for you; Adjust opens the crop. "Change for next time" opens in place: ingredient, new amount, why. One Save does both. Stars are outlined until given.
+- *Who sees this plate:* Only me, the household by name, or People who follow me. It starts at home, or with only you. The last one says that anyone can follow you and that Comal checks it first. Not shown without an account.
+- *Say something about it* is what they read. Stars and the note are under "Only for you".
+- Closing asks "Discard your changes?" once something was entered.
 
 **Edit recipe.** Save asks "Why did you change it?" once, and only if an amount, ingredient or step changed. Lines have the system's handles for moving and red buttons for removing.
 
@@ -196,18 +215,16 @@ Write it yourself: transcript above, form below. Tap a word to hear it from ther
 - *Public:* shown on the recipe and in your profile. The public photo is already chosen. The button appears only when something differs, as Publish changes.
 - *Not published:* the reason, what to do, Edit and Publish.
 
-**Sign in with Apple.** Asked once at Welcome. After that only at Publish, Follow, Make it mine or Write it again; the heading names which: "Sign in to follow Rosa Medina". Then the action finishes by itself. Use the system button.
+**Sign in with Apple.** Asked once at Welcome. After that only at Publish, Follow, Like, Reply, Make it mine or Write it again; the heading names which: "Sign in to follow Rosa Medina". Then the action finishes by itself. Use the system button.
 
-**Friends.** Newest first. Someone changed your recipe: marks at 46, two at most, whole row opens their version, no Make it mine. Their own recipe: Make it mine. Already yours: "Yours since". Offline: the last loaded recipes. Make it mine still works, and is sent later. Never show how often others cook.
+**Somebody's recipe.** Their one published plate, no comal. After Make it mine it becomes **your copy**: your own comal, "Yours, from Rosa Medina", What you changed, Edit. It starts as Only me.
 
-**Friend's recipe.** Their one published plate, no comal. After Make it mine it becomes **your copy**: your own comal, "Yours, from Rosa Medina", What you changed, Edit. It starts as Only me.
-
-**Profile.** Public recipes with their state. Other people see only the ones marked Public.
+**You.** Following and Followers, with Follow or Block beside each name. Then the household, Settings, and public recipes with their state. Other people see only the ones marked Public.
 
 **Settings.** "Who writes your recipes": Comal’s server or This iPhone. Delete account asks first and repeats what goes and what stays.
 
 ## Words
-Talk · Import memo · Type · Save · Start cooking · Add a meal · Make it mine, then "Yours since" · Publish, then "Public" · Only me · Anyone · Changes. This week · Cooked · Plan it · Cooked it · Fill the week · Groceries · Add to groceries · In the basket. Share your kitchen · Our cookbook · Only mine · At the table · Who cooks · Invite · Leave. Never fork, post, version, AI or transcript. Never group, team, member, admin, role or permission. Do not guess anyone's pronouns.
+Talk · Import memo · Type · Save · Start cooking · Add a meal · Make it mine, then "Yours since" · Like, then "Liked" · Reply · Who sees this plate · People who follow me · Publish, then "Public" · Only me · Anyone · Changes. This week · Cooked · Plan it · Cooked it · Fill the week · Groceries · Add to groceries · In the basket. Share your kitchen · Our cookbook · Only mine · At the table · Who cooks · Invite · Leave. Never fork, post, version, AI or transcript. Never group, team, member, admin, role or permission. Do not guess anyone's pronouns.
 
 ## Motion
 
@@ -230,11 +247,12 @@ Talk · Import memo · Type · Save · Start cooking · Add a meal · Make it mi
 - Colour is never the only sign: strike, "Was 4", "added", tick, written time.
 
 ## Promises the copy makes
-The app and server must keep these true: only the words are sent, never the recording, photo or whole video, only after people agree, and they aren’t kept; pictures from a video are sent only after a separate yes; reports are not disclosed to the author; every recipe is checked before it is public; deleting the account leaves recipes on the iPhone.
+The app and server must keep these true: only the words are sent, never the recording, photo or whole video, only after people agree, and they aren’t kept; pictures from a video are sent only after a separate yes; reports are not disclosed to the author; every recipe, every meal shown to followers and every reply people outside a household can read is checked first; stars and notes are never shown to anybody; what is said at home stays at home; deleting the account leaves recipes on the iPhone.
 
 ## Weakest points
 1. Without photos, the list is a column of near-identical enamel plates. Names do the work.
-2. Talk on every tab, in solid iron, outweighs what is on Meals and Friends.
-3. Recipe screens show five or six ingredients before scrolling, fewer with a publishing state.
+2. Talk, in solid iron, outweighs what is on Home and Meals until somebody scrolls.
+3. Without notifications, a reply waits until the app is opened.
+4. Recipe screens show five or six ingredients before scrolling, fewer with a publishing state.
 
 Drawn sizes use CSS `font-stretch: 150%` for Expanded. Icons, glass and the Apple button are stand-ins. The food photos are CC0, from StockSnap, rawpixel and WordPress Photos.

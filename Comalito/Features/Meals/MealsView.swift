@@ -77,7 +77,7 @@ struct MealsView: View {
             Message(
                 title: "Nothing cooked yet",
                 text: households.isEmpty
-                    ? "When you cook something, add a photo or just the date. Only you can see your meals."
+                    ? "When you cook something, add a photo or just the date. You decide who sees it."
                     : "When you cook something, add a photo or just the date."
             ) {
                 Button("Add a meal") { isAdding = true }.buttonStyle(.primary).padding(.top, 8)
@@ -318,6 +318,21 @@ struct MealView: View {
     @State private var isEditing = false
     @State private var isDeleting = false
 
+    /// Who sees it, and the way to what they said.
+    @ViewBuilder private var sharing: some View {
+        if let status = meal.sharing.status {
+            StatusBox(icon: status.icon, title: status.title, text: status.text) {
+                if case .refused = meal.sharing {
+                    Button("Edit") { isEditing = true }.buttonStyle(.box).padding(.top, 8)
+                }
+            }
+        }
+        if !meal.caption.isEmpty { Text("“\(meal.caption)”").type(.body) }
+        if meal.audience == .home || meal.audience == .followers, model.feed != nil {
+            NavigationLink(value: Destination.post(meal.id)) { Text("Likes and replies") }.buttonStyle(.secondaryFill)
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -329,6 +344,7 @@ struct MealView: View {
                 }
                 if let stars = meal.stars { Stars(count: stars) }
                 if !meal.note.isEmpty { Text(meal.note).type(.body) }
+                sharing
                 if let recipe = meal.recipeID.flatMap({ model.library.recipe($0) }), recipe.deletedAt == nil {
                     NavigationLink(value: recipe) { Text("Open the recipe") }.buttonStyle(.secondaryFill)
                 }

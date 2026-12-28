@@ -142,11 +142,22 @@ WHERE r.resolved_at IS NULL ORDER BY r.created_at;
 
 Three different people reporting a recipe hides it without waiting for you. App Review expects reports to be handled within a day.
 
+Meals and replies have their own table. To see what was reported:
+
+```sql
+SELECT r.kind, r.reason, r.created_at, r.subject_id, m.content, m.photo_id, m.hidden_at, y.text, y.photo_id, y.hidden_at
+FROM post_reports r LEFT JOIN meal_posts m ON m.meal_id = r.subject_id LEFT JOIN replies y ON y.id = r.subject_id
+WHERE r.resolved_at IS NULL ORDER BY r.created_at;
+```
+
+Resolve them with `UPDATE post_reports SET resolved_at = unixepoch() * 1000 WHERE subject_id = '<id>'`, then set `hidden_at` in `meal_posts` or `replies` the same way. For a meal, also give the row in `meals` the new number, so its owner's phone hears about it. A changed meal keeps its `hidden_at`: only you can lift it.
+
 After any change by hand, raise the owner's counter and give the row the new number, or phones won't see it:
 
 ```sql
 UPDATE users SET seq = seq + 1 WHERE id = '<owner>';
 UPDATE publications SET hidden_at = NULL, seq = (SELECT seq FROM users WHERE id = user_id) WHERE recipe_id = '<recipe>';
+UPDATE meals SET seq = (SELECT seq FROM users WHERE id = user_id) WHERE id = '<meal>';
 ```
 
 ## Jobs that keep failing
@@ -155,10 +166,10 @@ Messages that fail five times land in the `-dead` queue. Nothing is lost: every 
 
 ## Restoring D1
 
-A restore replaces the database in place, so it would also bring back deleted accounts, blocks that were undone and recipes made private since.
+A restore replaces the database in place, so it would also bring back deleted accounts, blocks that were undone, and recipes and meals made private since.
 
 1. Stop public reads: `bunx wrangler rollback` won't do it, so deploy with the custom domain route removed.
-2. Export what must not come back: users with `deleting_at`, `blocks`, and `publications` with state `private`.
+2. Export what must not come back: users with `deleting_at`, `blocks`, `publications` with state `private`, and `meals` whose `audience` is `me` or that are deleted. After restoring, delete the `meal_posts` of those.
 3. `bunx wrangler d1 time-travel info comalito`, then `bunx wrangler d1 time-travel restore comalito --timestamp=<time>`. Note the bookmark it prints: that is the way back.
 4. Reapply the export.
 5. Raise `SYNC_EPOCH` in `wrangler.jsonc`, put the route back, and deploy. Phones then sync from the beginning and send anything the server is missing.

@@ -115,17 +115,17 @@ struct SettingsView: View {
                 } message: {
                     if let home = model.library.household {
                         Text(
-                            "Your name, handle and public recipes are deleted for good, and you leave \(home.name). Whoever is left keeps the recipes in our cookbook. Yours, your meals and recordings stay on this iPhone, but no longer on your other devices."
+                            "Your name, handle and public recipes are deleted for good, and so is what you showed and said to others. You leave \(home.name). Whoever is left keeps the recipes in our cookbook. Yours, your meals and recordings stay on this iPhone, but no longer on your other devices."
                         )
                     } else {
                         Text(
-                            "Your name, handle and public recipes are deleted for good. Your recipes, meals and recordings stay on this iPhone, but no longer on your other devices."
+                            "Your name, handle and public recipes are deleted for good, and so is what you showed and said to others. Your recipes, meals and recordings stay on this iPhone, but no longer on your other devices."
                         )
                     }
                 }
                 .type(.body).foregroundStyle(Color.destructive).frame(minHeight: 48)
             Text(
-                "Deletes your name, handle and public recipes. Your recipes, meals and recordings stay on this iPhone."
+                "Deletes your name, handle and public recipes, and what you showed and said to others. Your recipes, meals and recordings stay on this iPhone."
             )
             .type(.supporting).foregroundStyle(Color.secondaryInk)
         }
@@ -195,17 +195,19 @@ private struct ShareSheet: UIViewControllerRepresentable {
 
 private struct BlockedView: View {
     @Environment(AppModel.self) private var model
-    @State private var people: [Person]?
+    @State private var people: [Post.Author]?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let people {
                     if people.isEmpty {
-                        Message(title: "Nobody", text: "People you block can’t see your recipes or profile.") {}
+                        Message(title: "Nobody", text: "People you block can’t see your meals, recipes or profile.") {}
                     }
                     ForEach(people) { person in
-                        FormRow(title: "\(person.name)") { Button("Unblock") { unblock(person) }.fontWeight(.semibold) }
+                        FormRow(title: "\(person.name ?? String(localized: "Someone without a name"))") {
+                            Button("Unblock") { unblock(person) }.fontWeight(.semibold)
+                        }
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
@@ -225,7 +227,7 @@ private struct BlockedView: View {
         }
     }
 
-    private func unblock(_ person: Person) {
+    private func unblock(_ person: Post.Author) {
         Task {
             do {
                 try await model.session.api.setBlocked(person.id, false)

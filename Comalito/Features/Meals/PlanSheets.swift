@@ -99,8 +99,10 @@ struct PlanDishSheet: View {
 
 /// Chooses a day for a recipe.
 struct PlanDaySheet: View {
-    var recipe: RecipeRecord
+    var title: String
     var servings: Int?
+    /// Somebody else's recipe becomes this person's own only once a day is chosen.
+    var recipe: () throws -> RecipeRecord?
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -111,11 +113,12 @@ struct PlanDaySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(dish: recipe.title).type(.draftName).padding(.bottom, 12)
+                    Text(dish: title).type(.draftName).padding(.bottom, 12)
                     ForEach((0..<14).map { today.adding($0) }) { day in
                         let there = plans.filter { $0.day == day }.map(\.title)
                         Button {
                             let isSaved = model.save {
+                                guard let recipe = try recipe() else { return }
                                 try model.library.plan(recipe: recipe, on: day, servings: servings)
                             }
                             if isSaved { dismiss() }

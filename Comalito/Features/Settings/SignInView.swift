@@ -76,6 +76,8 @@ struct SignInView: View {
         case .sendWords: "Sign in to send the words"
         case .sendPictures: "Sign in to send the pictures"
         case .kitchen: "Sign in to share your kitchen"
+        case .showMeal: "Sign in to show your meals"
+        case .reply: "Sign in to reply"
         case .friends, .betterRecipes: "Sign in to Comal"
         }
     }
@@ -188,7 +190,7 @@ struct ProfileEditor: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("How should people know you?").type(.screenTitle).accessibilityAddTraits(.isHeader)
-                Text("Anyone can find you by these. They show on the recipes you make public.")
+                Text("Anyone can find you by these. They show on what you share and what you say.")
                     .type(.body).foregroundStyle(Color.secondaryInk)
                 field("Name") { TextField("Name", text: $name, prompt: .hint("Name")).textContentType(.name) }
                 field("Handle") {

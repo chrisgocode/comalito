@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../env'
 import { ApiError, notFound } from '../lib/errors'
 import { photoKey, photoSizes } from '../lib/photos'
+import { queueMealChecks, WAITING_MEALS } from '../lib/posts'
 import { param } from '../lib/request'
 import { uuid } from '../lib/schemas'
 
@@ -48,6 +49,11 @@ photoRoutes.put('/:id/:size', async (c) => {
       )
       .bind(id, userId),
   ])
+  // The meal is often saved first, and waited for this.
+  await queueMealChecks(
+    c.env.JOBS,
+    db.prepare(`${WAITING_MEALS} AND p.photo_id = ? AND p.user_id = ?`).bind(id, userId),
+  )
   return c.body(null, 204)
 })
 

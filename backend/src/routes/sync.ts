@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../env'
 import { constraintFailed, unauthorized } from '../lib/errors'
 import { homeFor, homeOf, isAtHome, listOf, refreshPlates } from '../lib/household'
+import { MEAL_STATE, queueMealChecks, refreshPost, WAITING_MEALS } from '../lib/posts'
 import { body, query } from '../lib/request'
 import { type Change, CURRENT_SCHEMA, change } from '../lib/schemas'
 import { notBlocked } from '../lib/visibility'
@@ -32,6 +33,15 @@ syncRoutes.post('/push', async (c) => {
       const code = isNewerSchema(raw) ? 'server_too_old' : 'invalid'
       results.push({ id: id.data?.id ?? '', status: 'rejected', code })
     }
+  }
+  if (changes.some((raw) => z.object({ type: z.literal('meal.save') }).safeParse(raw).success)) {
+    const waiting = c.env.DB.prepare(`${WAITING_MEALS} AND p.user_id = ?`).bind(c.get('userId'))
+    // Cron finds whatever isn't queued here, so a full queue must not fail a push that was saved.
+    c.executionCtx.waitUntil(
+      queueMealChecks(c.env.JOBS, waiting).catch((error) =>
+        console.error('Could not queue a check', error),
+      ),
+    )
   }
   return c.json({ epoch: c.env.SYNC_EPOCH, results })
 })
@@ -197,6 +207,7 @@ async function apply(db: D1Database, userId: string, change: Change): Promise<Re
             change.updatedAt,
           ),
         ...refreshPlates(db, homeOf('?1'), userId, { meal: change.mealId }),
+        ...refreshPost(db, userId, change.mealId),
       )
       break
     }
@@ -210,6 +221,7 @@ async function apply(db: D1Database, userId: string, change: Change): Promise<Re
           )
           .bind(now, change.mealId, userId),
         ...refreshPlates(db, homeOf('?1'), userId, { meal: change.mealId }),
+        ...refreshPost(db, userId, change.mealId),
       )
       break
     case 'grocery.save':
@@ -390,7 +402,7 @@ export const WITHDRAW_PUBLICATION = `
   UPDATE publications
   SET state = 'private', refusal = NULL, updated_at = ?3, seq = (SELECT seq FROM users WHERE id = ?2),
       live_version_id = NULL, live_changes = NULL, live_photo_id = NULL, live_crop = NULL, live_at = NULL,
-      pending_id = NULL, pending_version_id = NULL, pending_changes = NULL, pending_photo_id = NULL,
+      shared_at = NULL,      pending_id = NULL, pending_version_id = NULL, pending_changes = NULL, pending_photo_id = NULL,
       pending_crop = NULL
   WHERE recipe_id = ?1 AND user_id = ?2 AND state <> 'private'`
 
@@ -419,7 +431,9 @@ const TABLES = {
                ORDER BY joined_at DESC LIMIT 1) AS author_name FROM recipe_versions`,
   recipe: `SELECT id, version_id, forked_recipe_id, forked_version_id, copied_from, created_at, updated_at, deleted_at, seq,
              (SELECT name FROM users WHERE id = recipes.forked_user_id) AS forked_name FROM recipes`,
-  meal: `SELECT id, photo_id, schema, content, updated_at, deleted_at, seq FROM meals`,
+  meal: `SELECT id, photo_id, schema, content, updated_at, deleted_at, seq, share.state AS share_state, share.refusal
+         FROM meals LEFT JOIN (SELECT p.meal_id, p.refusal, ${MEAL_STATE} AS state FROM meal_posts p) share
+           ON share.meal_id = meals.id`,
   entry: `SELECT id, type, schema, content, updated_at, deleted_at, seq FROM entries`,
   photo: `SELECT id, has_large AND has_small AS ready, seq FROM photos`,
   publication: `SELECT recipe_id AS id, state, refusal, live_version_id, live_photo_id,

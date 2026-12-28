@@ -108,7 +108,9 @@ struct ServerTests {
 
         let found = try await luz.api.searchPeople("rosa\(name)")
         try await luz.api.setFollowing(try #require(found.first).id, true)
-        let shared = try #require(try await luz.api.feed().recipes.first)
+        let post = try #require(try await luz.api.posts().posts.first)
+        #expect((post.kind, post.title, post.ingredients) == (.recipe, "Arroz con pollo", 1))
+        let shared = try #require(try await luz.api.post(id).recipe)
         #expect(shared.content == recipe.content)
 
         let copy = UUID()
@@ -128,6 +130,44 @@ struct ServerTests {
         #expect(seen.forkedFrom?.name == "Rosa Medina")
         #expect(seen.changesFromOriginal.map(\.new) == ["3½"])
         #expect(seen.changes.map(\.reason) == ["Bigger pan"])
+    }
+
+    @Test func `a shared meal reaches followers, who like it and answer with their plate`() async throws {
+        let (rosa, luz) = (try await Phone("rosa\(name)"), try await Phone("luz\(name)"))
+        _ = try await rosa.api.saveProfile(name: "Rosa Medina", handle: "rosa\(name)")
+        _ = try await luz.api.saveProfile(name: "Luz Herrera", handle: "luz\(name)")
+        try await luz.api.setFollowing(rosa.account.userID, true)
+        #expect(try await rosa.api.followers().map(\.name) == ["Luz Herrera"])
+
+        let picture = Data([0xff, 0xd8, 0xff, 1])
+        let photo = try rosa.library.addPhoto(large: picture, small: picture)
+        let id = UUID()
+        try rosa.library.saveMeal(
+            id,
+            .init(title: "Tacos", stars: 2, note: "Secret", photoID: photo, audience: .followers, caption: "For all")
+        )
+        let meal = try #require(rosa.library.meal(id))
+        for _ in 0..<50 where meal.sharing != .followers {
+            await rosa.sync.sync()
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        #expect(meal.sharing == .followers)
+        let post = try #require(try await luz.api.posts().posts.first)
+        #expect((post.id, post.author.name, post.caption, post.state) == (id, "Rosa Medina", "For all", nil))
+        #expect(try await luz.api.postPhoto(id, .small) == picture)
+
+        try await luz.api.setLiked(id, true)
+        let plate = PhotoFiles.Prepared(large: picture, small: picture, crop: .centred)
+        let mine = NewReply(id: UUID(), text: "Mine, with fish", photoId: UUID(), crop: plate.crop)
+        try await luz.api.send(mine, to: id, photo: plate)
+        try await rosa.api.send(NewReply(id: UUID(), text: "Lovely", answers: mine.id), to: id)
+        let seen = try await rosa.api.post(id)
+        #expect((seen.likers, seen.otherLikes, seen.post.state) == (["Luz Herrera"], 1, "followers"))
+        #expect(seen.replies.map(\.text) == ["Mine, with fish", "Lovely"])
+        #expect(seen.replies.last?.answersId == mine.id)
+        #expect(try await rosa.api.replyPhoto(mine.id, on: id, .large) == picture)
+        try await luz.api.removeReply(mine.id, from: id)
+        #expect(try await rosa.api.post(id).replies.isEmpty)
     }
 
     /// Elena started it, Beto joined.

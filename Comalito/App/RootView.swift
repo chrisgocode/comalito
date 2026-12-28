@@ -9,10 +9,10 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         TabView(selection: $model.section) {
+            Tab("Home", systemImage: "house", value: .home) { HomeView() }
             Tab("Recipes", systemImage: "book", value: .recipes) { RecipesView() }
             Tab("Meals", systemImage: "calendar", value: .meals) { MealsView() }
             Tab("Groceries", systemImage: "cart", value: .groceries) { GroceriesView() }
-            Tab("Friends", systemImage: "person.2", value: .friends) { FriendsView() }
             Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) { SearchView() }
         }
         .tint(Color.ink)
@@ -68,26 +68,56 @@ struct RootView: View {
 
 extension View {
     /// Talk, above the tabs. Belongs to the first screen of each tab, so it leaves with the tab bar.
-    func talkBar() -> some View { safeAreaBar(edge: .bottom) { TalkBar() } }
+    /// Small while somebody reads on. `isAlways` is for a screen that isn't itself the way to start.
+    func talkBar(isSmall: Bool = false, isAlways: Bool = false) -> some View {
+        modifier(WithTalkBar(isSmall: isSmall, isAlways: isAlways))
+    }
+}
+
+private struct WithTalkBar: ViewModifier {
+    var isSmall: Bool
+    var isAlways: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content.safeAreaBar(edge: .bottom) {
+            TalkBar(isSmall: isSmall, isAlways: isAlways, colorScheme: colorScheme)
+        }
+    }
 }
 
 /// One action on every tab: Talk. A running timer takes its place, a paused one waits above it.
 private struct TalkBar: View {
+    var isSmall: Bool
+    var isAlways: Bool
+    /// The screen's. A bar takes on that of the photo passing under it, and Talk would blink between black and white.
+    var colorScheme: ColorScheme
+
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(CookTimers.self) private var timers
     @Query(filter: #Predicate<RecipeRecord> { $0.deletedAt == nil }) private var recipes: [RecipeRecord]
 
     var body: some View {
         VStack(spacing: 8) {
             RunningTimer()
-            if timers.next == nil, !recipes.isEmpty {
+            if timers.next == nil, isAlways || !recipes.isEmpty {
                 // On first run the whole comal is the Talk button.
                 Button {
                     model.talk = .new
                 } label: {
-                    Label("Talk", systemImage: "microphone").frame(maxWidth: .infinity)
+                    HStack(spacing: 8) {
+                        Image(systemName: "microphone")
+                        if !isSmall { Text("Talk") }
+                    }
+                    .frame(minWidth: 50, maxWidth: isSmall ? 50 : .infinity)
                 }
                 .buttonStyle(TalkButtonStyle())
+                .environment(\.colorScheme, colorScheme)
+                .accessibilityLabel("Talk")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .animation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.1), value: isSmall)
             }
         }
         .padding(.horizontal, 21)

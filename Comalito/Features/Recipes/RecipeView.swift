@@ -93,7 +93,7 @@ struct RecipeView: View {
             case .visibility: VisibilityView(recipe: recipe, meals: meals)
             case .meal: MealEditor(meal: nil, recipe: recipe)
             case .groceries: AddGroceriesSheet(recipe: recipe, servings: servings)
-            case .plan: PlanDaySheet(recipe: recipe, servings: servings)
+            case .plan: PlanDaySheet(title: recipe.title, servings: servings) { recipe }
             case .questions: QuestionsView(recipe: recipe, changes: changes)
             case .check(let memo): NavigationStack { DraftView(memo: memo) }
             }

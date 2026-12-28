@@ -60,25 +60,18 @@ struct ProfileView: View {
                         titleVisibility: .visible
                     ) {
                         Button("Block", role: .destructive) {
-                            Task {
-                                do {
-                                    try await model.session.api.setBlocked(personID, true)
-                                    dismiss()
-                                } catch {
-                                    model.problem = "That didn’t work. Check your connection and try again."
-                                }
-                            }
+                            Task { if await model.block(personID) { dismiss() } }
                         }
                     } message: {
                         if let home = model.library.household,
                             model.library.people.contains(where: { $0.id == personID })
                         {
                             Text(
-                                "You still share \(home.name) with them. To stop that, leave it under You. You won’t see each other’s public recipes or profiles."
+                                "You still share \(home.name) with them. To stop that, leave it under You. You won’t see each other’s public recipes or profiles, or what the other says to people outside it."
                             )
                         } else {
                             Text(
-                                "You won’t see each other’s recipes or profiles. Recipes you already made yours stay."
+                                "You won’t see each other’s meals, recipes or replies. Recipes you already made yours stay."
                             )
                         }
                     }
@@ -86,7 +79,9 @@ struct ProfileView: View {
             }
         }
         .task { await load() }
-        .sheet(isPresented: $isReporting) { if let person = profile?.person { ReportView(person: person) } }
+        .sheet(isPresented: $isReporting) {
+            if let person = profile?.person { ReportView(person: person.id, name: person.name, about: .person) }
+        }
     }
 
     private func load() async {
@@ -123,6 +118,7 @@ struct OwnProfileView: View {
         [RecipeRecord]
     @Query private var households: [HouseholdRecord]
     @State private var following: [Person] = []
+    @State private var followers: Int?
     @State private var isEditing = false
 
     private var shared: [RecipeRecord] { recipes.filter { $0.publication != .onlyMe } }
@@ -143,12 +139,14 @@ struct OwnProfileView: View {
                             10
                         )
                     }
-                    NavigationLink {
-                        FollowingView()
-                    } label: {
+                    NavigationLink(value: Destination.following) {
                         LinkRow(title: "Following", value: followingText)
                     }
                     .buttonStyle(.plain).padding(.top, 14)
+                    NavigationLink(value: Destination.followers) {
+                        LinkRow(title: "Followers", value: followers.map { $0 == 0 ? "" : "\($0)" } ?? "")
+                    }
+                    .buttonStyle(.plain)
                 } else {
                     Message(
                         title: "You’re not signed in",
@@ -193,6 +191,7 @@ struct OwnProfileView: View {
         .task(id: model.session.account?.userID) {
             guard model.session.account != nil else { return }
             following = (try? await model.session.api.following()) ?? following
+            followers = (try? await model.session.api.followers().count) ?? followers
         }
     }
 
@@ -271,50 +270,5 @@ struct LinkRow: View {
         }
         .foregroundStyle(Color.ink)
         .contentShape(.rect)
-    }
-}
-
-private struct FollowingView: View {
-    @Environment(AppModel.self) private var model
-    @State private var people: [Person]?
-    @State private var isFinding = false
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                if let people {
-                    if people.isEmpty {
-                        Message(title: "You don’t follow anyone yet", text: "Search for someone by name or @handle.") {}
-                    }
-                    ForEach(people) { PersonRow(person: $0) }
-                } else {
-                    ProgressView().padding(.top, 80)
-                }
-            }
-            .padding(.horizontal, Space.margin)
-        }
-        .background(Color.ground)
-        .navigationTitle("Following")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Follow someone", systemImage: "person.badge.plus") { isFinding = true }
-            }
-        }
-        .sheet(isPresented: $isFinding, onDismiss: { Task { await load() } }) { FindPeopleView() }
-        .task { await load() }
-    }
-
-    private func load() async {
-        do {
-            // The list is of people you follow, whether or not the reply repeats that.
-            people = try await model.session.api.following().map {
-                Person(id: $0.id, name: $0.name, handle: $0.handle, following: true)
-            }
-        } catch {
-            guard !Task.isCancelled, people == nil else { return }
-            people = []
-            model.problem = "Couldn’t load the people you follow. Check your connection."
-        }
     }
 }
