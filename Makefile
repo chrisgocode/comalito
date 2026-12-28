@@ -1,7 +1,7 @@
 SWIFT_DIRS := Comalito ComalitoKit/Package.swift ComalitoKit/Sources ComalitoKit/Tests
 SIMULATOR ?= iPhone 17
 
-.PHONY: setup format lint test test-models test-server build server testflight
+.PHONY: setup format lint lint-app lint-backend test test-models test-server build server testflight
 
 setup: ## Install backend packages and the pre-commit hook
 	git config core.hooksPath .githooks
@@ -11,8 +11,12 @@ format: ## Format everything
 	swift format format --in-place --recursive --parallel $(SWIFT_DIRS)
 	cd backend && bun run check:write
 
-lint: ## Check formatting and lint rules
+lint: lint-app lint-backend ## Check formatting and lint rules
+
+lint-app: ## The Swift half. CI runs this too
 	swift format lint --strict --recursive --parallel $(SWIFT_DIRS)
+
+lint-backend:
 	cd backend && bun run check && bun run typecheck
 
 test: ## Fast tests for the Swift package and the backend
